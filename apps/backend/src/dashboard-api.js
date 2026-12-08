@@ -17,6 +17,7 @@ import {
 import { evaluateAllHostAlerts, queryAlerts } from './alert-service.js';
 import { persistAuditEvent, queryAuditEvents } from './audit-log.js';
 import { analyzeAlertById, queryHermesAnalyses } from './hermes-service.js';
+import { decideApproval, queryApprovals, requestApprovalForAnalysis } from './approval-service.js';
 
 export const DEFAULT_HOSTS_LIMIT = 100;
 export const MAX_HOSTS_LIMIT = 500;
@@ -29,6 +30,8 @@ export const DEFAULT_AUDIT_LIMIT = 50;
 export const MAX_AUDIT_LIMIT = 200;
 export const DEFAULT_HERMES_LIMIT = 50;
 export const MAX_HERMES_LIMIT = 200;
+export const DEFAULT_APPROVALS_LIMIT = 50;
+export const MAX_APPROVALS_LIMIT = 200;
 
 function parseBoundedLimit(raw, defaultLimit, maxLimit, required = false) {
   if (raw === null || raw === undefined || raw === '') {
@@ -336,5 +339,121 @@ export async function handleUpsertHostMetadata(hostId, body, session, {
     return { status: 200, body: { metadata: saved } };
   } catch {
     return { status: 503, body: { error: 'Metadata storage unavailable' } };
+  }
+}
+
+const VALID_APPROVAL_STATUSES = new Set(['all', 'pending', 'approved', 'rejected', 'expired']);
+
+export async function handleListApprovals(searchParams, {
+  queryApprovalsFn = queryApprovals,
+} = {}) {
+  const limitCheck = parseBoundedLimit(searchParams.get('limit'), DEFAULT_APPROVALS_LIMIT, MAX_APPROVALS_LIMIT);
+  if (!limitCheck.ok) {
+    return { status: 400, body: { error: limitCheck.error } };
+  }
+  const status = searchParams.get('status') ?? 'all';
+  if (!VALID_APPROVAL_STATUSES.has(status)) {
+    return { status: 400, body: { error: 'status must be all, pending, approved, rejected, or expired' } };
+  }
+  const rawHostId = searchParams.get('hostId');
+  const hostId = rawHostId !== null && rawHostId.trim() !== '' ? rawHostId.trim() : undefined;
+
+  try {
+    const approvals = await queryApprovalsFn({ hostId, status, limit: limitCheck.value });
+    return { status: 200, body: { approvals } };
+  } catch {
+    return { status: 503, body: { error: 'Approval storage unavailable' } };
+  }
+}
+
+export async function handleRequestApproval(body, session, {
+  requestApprovalFn = requestApprovalForAnalysis,
+  channel = null,
+  now = Date.now,
+} = {}) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return { status: 400, body: { error: 'Approval request payload must be a JSON object' } };
+  }
+  const rawAnalysisId = body.analysisId;
+  if (!/^\d+$/.test(String(rawAnalysisId ?? ''))) {
+    return { status: 400, body: { error: 'analysisId must be a positive integer' } };
+  }
+
+  try {
+    const result = await requestApprovalFn(String(rawAnalysisId), {
+      requestedBy: session.username,
+      now: now(),
+      channel,
+    });
+    if (!result.ok) {
+      return { status: result.status, body: { error: result.error } };
+    }
+    return { status: result.status, body: { approval: result.approval } };
+  } catch {
+    return { status: 503, body: { error: 'Approval storage unavailable' } };
+  }
+}
+
+export async function handleDecideApproval(approvalId, body, session, {
+  decideApprovalFn = decideApproval,
+  now = Date.now,
+} = {}) {
+  if (!/^\d+$/.test(String(approvalId ?? ''))) {
+    return { status: 400, body: { error: 'Invalid approval id' } };
+  }
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return { status: 400, body: { error: 'Decision payload must be a JSON object' } };
+  }
+  if (body.decision !== 'approve' && body.decision !== 'reject') {
+    return { status: 400, body: { error: 'decision must be approve or reject' } };
+  }
+
+  try {
+    const result = await decideApprovalFn(String(approvalId), {
+      decision: body.decision,
+      decidedBy: session.username,
+      note: body.note ?? null,
+      now: now(),
+    });
+    if (!result.ok) {
+      return { status: result.status, body: { error: result.error } };
+    }
+    return { status: result.status, body: { approval: result.approval } };
+  } catch {
+    return { status: 503, body: { error: 'Approval storage unavailable' } };
+  }
+}
+
+export async function handleTelegramWebhook(reqHeaders, body, {
+  telegramChannel = null,
+  decideApprovalFn = decideApproval,
+  now = Date.now,
+} = {}) {
+  const secretHeader = reqHeaders?.['x-telegram-bot-api-secret-token'];
+  if (!telegramChannel?.verifyWebhookSecret?.(secretHeader)) {
+    return { status: 401, body: { error: 'Unauthorized' } };
+  }
+
+  const parsed = telegramChannel.parseWebhookUpdate(body);
+  if (parsed.unauthorized) {
+    return { status: 403, body: { error: 'Forbidden' } };
+  }
+  if (!parsed.ok) {
+    return { status: 200, body: { ok: true, ignored: true, reason: parsed.reason } };
+  }
+
+  try {
+    const result = await decideApprovalFn(parsed.approvalId, {
+      decision: parsed.decision,
+      decidedBy: parsed.actor,
+      note: parsed.note,
+      now: now(),
+    });
+    if (!result.ok) {
+      return { status: result.status, body: { error: result.error } };
+    }
+    return { status: 200, body: { ok: true, approval: result.approval } };
+  } catch {
+    return { status: 503, body: { error: 'Approval storage unavailable' } };
   }
 }

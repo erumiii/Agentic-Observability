@@ -25,17 +25,22 @@ import { loadDashboardConfig, saveDashboardConfig } from './dashboard-store.js';
 import { evaluateAllHostAlerts, queryAlerts } from './alert-service.js';
 import { persistAuditEvent, queryAuditEvents } from './audit-log.js';
 import { analyzeAlertById, queryHermesAnalyses } from './hermes-service.js';
+import { decideApproval, queryApprovals, requestApprovalForAnalysis } from './approval-service.js';
 import {
   handleAnalyzeAlert,
+  handleDecideApproval,
   handleGetDashboard,
   handleGetHostMetadata,
   handleListAlerts,
+  handleListApprovals,
   handleListAuditEvents,
   handleListHermesAnalyses,
   handleListHosts,
   handleListMetricCatalog,
   handleQuerySeries,
+  handleRequestApproval,
   handleSaveDashboard,
+  handleTelegramWebhook,
   handleUpsertHostMetadata,
 } from './dashboard-api.js';
 
@@ -88,6 +93,10 @@ export function createMetricsServer({
   queryAnalysesFn = queryHermesAnalyses,
   getMetadataFn = getHostMetadata,
   upsertMetadataFn = upsertHostMetadata,
+  requestApprovalFn = requestApprovalForAnalysis,
+  decideApprovalFn = decideApproval,
+  queryApprovalsFn = queryApprovals,
+  telegramChannel = null,
   webDir = DEFAULT_WEB_DIR,
 }) {
   if (!token) throw new Error('METRICS_TOKEN is required');
@@ -204,6 +213,24 @@ export function createMetricsServer({
       return reply(200, { authenticated: true, username: session.username });
     }
 
+    // 3b) Telegram webhook endpoint (authenticated strictly by X-Telegram-Bot-Api-Secret-Token)
+    if (req.method === 'POST' && pathname === '/webhooks/telegram') {
+      try {
+        const body = await readJsonBody(req);
+        const result = await handleTelegramWebhook(req.headers, body, {
+          telegramChannel,
+          decideApprovalFn,
+          now,
+        });
+        return reply(result.status, result.body);
+      } catch (error) {
+        if (error?.code === 'PAYLOAD_TOO_LARGE') return reply(413, { error: 'Payload too large' });
+        return reply(error instanceof SyntaxError ? 400 : 500, {
+          error: error instanceof SyntaxError ? 'Invalid JSON' : 'Webhook processing failed',
+        });
+      }
+    }
+
     // 4) Engineer-authenticated API routes (never accept METRICS_TOKEN)
     if (pathname.startsWith('/api/')) {
       const session = authenticateEngineerRequest(req, authConfig);
@@ -266,6 +293,45 @@ export function createMetricsServer({
       if (req.method === 'GET' && pathname === '/api/hermes/analyses') {
         const result = await handleListHermesAnalyses(url.searchParams, { queryAnalysesFn });
         return reply(result.status, result.body);
+      }
+
+      if (req.method === 'GET' && pathname === '/api/approvals') {
+        const result = await handleListApprovals(url.searchParams, { queryApprovalsFn });
+        return reply(result.status, result.body);
+      }
+
+      if (req.method === 'POST' && pathname === '/api/approvals') {
+        try {
+          const body = await readJsonBody(req);
+          const result = await handleRequestApproval(body, session, {
+            requestApprovalFn,
+            channel: telegramChannel,
+            now,
+          });
+          return reply(result.status, result.body);
+        } catch (error) {
+          if (error?.code === 'PAYLOAD_TOO_LARGE') return reply(413, { error: 'Payload too large' });
+          return reply(error instanceof SyntaxError ? 400 : 503, {
+            error: error instanceof SyntaxError ? 'Invalid JSON' : 'Approval storage unavailable',
+          });
+        }
+      }
+
+      const approvalDecisionMatch = req.method === 'POST' && /^\/api\/approvals\/([^/]+)\/decision$/.exec(pathname);
+      if (approvalDecisionMatch) {
+        try {
+          const body = await readJsonBody(req);
+          const result = await handleDecideApproval(approvalDecisionMatch[1], body, session, {
+            decideApprovalFn,
+            now,
+          });
+          return reply(result.status, result.body);
+        } catch (error) {
+          if (error?.code === 'PAYLOAD_TOO_LARGE') return reply(413, { error: 'Payload too large' });
+          return reply(error instanceof SyntaxError ? 400 : 503, {
+            error: error instanceof SyntaxError ? 'Invalid JSON' : 'Approval storage unavailable',
+          });
+        }
       }
 
       const analyzeMatch = req.method === 'POST' && /^\/api\/alerts\/([^/]+)\/analyze$/.exec(pathname);

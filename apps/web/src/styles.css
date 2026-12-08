@@ -401,3 +401,21 @@ input[type="text"], input[type="password"], select {
   color: #d4d4d8;
   border: 1px solid #52525b;
 }
+
+.badge-pending {
+  background: #2f2209;
+  color: #fcd34d;
+  border: 1px solid #b45309;
+}
+
+.badge-approved {
+  background: #122b1b;
+  color: #86efac;
+  border: 1px solid #166534;
+}
+
+.badge-rejected, .badge-expired {
+  background: #331618;
+  color: #fca5a5;
+  border: 1px solid #991b1b;
+}
