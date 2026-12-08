@@ -2,5 +2,5 @@
 node_modules/
 .gemini/
 .env
-.env.*
+!.env.*
 *.log
