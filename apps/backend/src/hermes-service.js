@@ -21,20 +21,57 @@ function mapAnalysisRow(row) {
 }
 
 /**
- * Analyze a persisted alert with Hermes, store the result in hermes_analyses,
- * and record a hermes.analyzed audit event.
+ * Analyze a persisted alert with Hermes (optional BYOK LLM with deterministic
+ * rule-based fallback), store the result in hermes_analyses, and audit it.
  */
 export async function analyzeAlertById(
   alertId,
-  { now = Date.now(), windowMs = DEFAULT_HERMES_WINDOW_MS, client = db } = {},
+  { now = Date.now(), windowMs = DEFAULT_HERMES_WINDOW_MS, llmClient = null, client = db } = {},
 ) {
   const alert = await getAlertById(alertId, client);
   if (!alert) return null;
 
   const context = await buildHermesContext(alert.hostId, alert, { windowMs, now, client });
-  const analysis = analyzeIncident({ alert, context });
+  const ruleAnalysis = analyzeIncident({ alert, context });
+
+  let analysis = ruleAnalysis;
+  let analysisSource = 'rules';
+  let llmModel = null;
+  let fallbackReason = null;
+
+  if (llmClient?.isConfigured?.()) {
+    const llmResult = await llmClient.analyze({ alert, context });
+    if (llmResult?.ok) {
+      analysis = {
+        ...ruleAnalysis,
+        diagnosis: llmResult.diagnosis,
+        recommendedAction: llmResult.recommendedAction,
+        confidence: llmResult.confidence,
+      };
+      analysisSource = 'llm';
+      llmModel = llmResult.model ?? null;
+    } else {
+      analysisSource = 'rules_fallback';
+      fallbackReason = llmResult?.reason ?? 'llm_failed';
+      await persistAuditEvent(
+        {
+          eventType: 'hermes.llm_fallback',
+          hostId: alert.hostId,
+          actor: 'hermes',
+          summary: `Hermes LLM analysis fell back to deterministic rules (${fallbackReason})`,
+          details: { alertId: alert.id, alertType: alert.alertType, reason: fallbackReason },
+          createdAt: now,
+        },
+        client,
+      );
+    }
+  }
+
   const contextSummary = {
     windowMs: context.windowMs,
+    analysisSource,
+    ...(llmModel ? { llmModel } : {}),
+    ...(fallbackReason ? { fallbackReason } : {}),
     metricSummary: context.metricSummary,
     hostMetadata: {
       hostname: context.hostMetadata.hostname,
@@ -79,6 +116,8 @@ export async function analyzeAlertById(
         alertType: saved.alertType,
         recommendedAction: saved.recommendedAction,
         confidence: saved.confidence,
+        source: analysisSource,
+        ...(llmModel ? { llmModel } : {}),
       },
       createdAt: now,
     },

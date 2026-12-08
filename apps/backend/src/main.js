@@ -2,6 +2,7 @@ import { createMetricsServer } from './server.js';
 import { evaluateAllHostAlerts, startAlertEvaluator } from './alert-service.js';
 import { createTelegramChannel } from './telegram-channel.js';
 import { createIncidentPipeline } from './incident-pipeline.js';
+import { createHermesLlmClient } from './hermes-llm.js';
 
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', '::1', 'localhost']);
 const listenHost = process.env.LISTEN_HOST ?? '127.0.0.1';
@@ -28,10 +29,18 @@ const telegramChannel = createTelegramChannel({
   allowedUserIds: allowedTelegramUsers,
 });
 
+const llmClient = createHermesLlmClient({
+  apiUrl: process.env.HERMES_LLM_URL,
+  apiKey: process.env.HERMES_LLM_API_KEY,
+  model: process.env.HERMES_LLM_MODEL,
+  timeoutMs: Number(process.env.HERMES_LLM_TIMEOUT_MS ?? 15000),
+});
+
 const pipeline = createIncidentPipeline({
   autoAnalyzeOnAlert,
   autoExecuteOnApproval,
   telegramChannel,
+  llmClient,
 });
 
 const server = createMetricsServer({
@@ -41,6 +50,7 @@ const server = createMetricsServer({
   sessionSecret: process.env.DASHBOARD_SESSION_SECRET,
   secureCookie: process.env.DASHBOARD_SECURE_COOKIE === 'true',
   telegramChannel,
+  llmClient,
   autoAnalyzeOnAlert,
   autoExecuteOnApproval,
   onAlertOpened: pipeline.onAlertOpened,

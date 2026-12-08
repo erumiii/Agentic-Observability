@@ -10,9 +10,9 @@ import { persistAuditEvent } from './audit-log.js';
  */
 export async function handleOpenedAlert(
   alert,
-  { now = Date.now(), channel = null, client = db } = {},
+  { now = Date.now(), channel = null, llmClient = null, client = db } = {},
 ) {
-  const analysis = await analyzeAlertById(alert.id, { now, client });
+  const analysis = await analyzeAlertById(alert.id, { now, llmClient, client });
   if (!analysis || !analysis.recommendedAction) {
     return { analysis, approval: null };
   }
@@ -64,11 +64,12 @@ export function createIncidentPipeline({
   autoAnalyzeOnAlert = false,
   autoExecuteOnApproval = false,
   telegramChannel = null,
+  llmClient = null,
 } = {}) {
   return {
     onAlertOpened: autoAnalyzeOnAlert
       ? async (alert, { now, client }) =>
-          handleOpenedAlert(alert, { now, channel: telegramChannel, client })
+          handleOpenedAlert(alert, { now, channel: telegramChannel, llmClient, client })
       : null,
     onApprovalDecided: autoExecuteOnApproval
       ? async (approval, { now, client }) => handleApprovedRemediation(approval, { now, client })

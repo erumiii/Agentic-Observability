@@ -272,6 +272,7 @@ export async function handleListHermesAnalyses(searchParams, {
 
 export async function handleAnalyzeAlert(alertId, {
   analyzeAlertFn = analyzeAlertById,
+  llmClient = null,
   now = Date.now,
 } = {}) {
   if (!/^\d+$/.test(String(alertId ?? ''))) {
@@ -279,7 +280,10 @@ export async function handleAnalyzeAlert(alertId, {
   }
 
   try {
-    const analysis = await analyzeAlertFn(String(alertId), { now: now() });
+    const analysis = await analyzeAlertFn(String(alertId), {
+      now: now(),
+      ...(llmClient ? { llmClient } : {}),
+    });
     if (!analysis) {
       return { status: 404, body: { error: 'Alert not found' } };
     }

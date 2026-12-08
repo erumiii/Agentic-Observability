@@ -27,6 +27,7 @@ The collector and the engineer dashboard use **separate credentials**:
 - `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `TELEGRAM_WEBHOOK_SECRET`, and `TELEGRAM_ALLOWED_USER_IDS` (optional, Sprint 5): Enable sending human approval requests to Telegram and receiving `/approve <id>` or `/reject <id>` webhook callbacks on `POST /webhooks/telegram`.
 - `ENABLE_REMEDIATION=true` (optional on collector, Sprint 6): Enables polling `GET /remediations/pending` and executing **only** approved whitelisted `systemctl` actions on the Linux VM.
 - `AUTO_ANALYZE_ON_ALERT` and `AUTO_EXECUTE_ON_APPROVAL` (optional, default `true` in `main.js`, Sprint 8): Automatically trigger Hermes analysis + Telegram approval request when a new alert opens, and queue whitelisted execution as soon as an engineer approves.
+- `HERMES_LLM_URL`, `HERMES_LLM_API_KEY` (optional for local Ollama), `HERMES_LLM_MODEL`, and `HERMES_LLM_TIMEOUT_MS` (optional, Sprint 9): BYOK OpenAI-compatible chat-completions endpoint for Hermes diagnosis. Unconfigured, failing, or non-whitelisted LLM responses fall back automatically to deterministic rules.
 
 > **Security requirement:** Keep `LISTEN_HOST=127.0.0.1` for local use. Before exposing the dashboard remotely, place it behind a **TLS reverse proxy** (HTTPS) and set `DASHBOARD_SECURE_COOKIE=true`.
 

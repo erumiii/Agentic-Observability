@@ -112,6 +112,7 @@ export function createMetricsServer({
   claimRemediationsFn = claimPendingRemediations,
   recordResultFn = recordRemediationResult,
   telegramChannel = null,
+  llmClient = null,
   autoAnalyzeOnAlert = false,
   autoExecuteOnApproval = false,
   onAlertOpened = null,
@@ -125,6 +126,7 @@ export function createMetricsServer({
     autoAnalyzeOnAlert,
     autoExecuteOnApproval,
     telegramChannel,
+    llmClient,
   });
   const effectiveOnAlertOpened = onAlertOpened ?? defaultPipeline.onAlertOpened;
   const effectiveOnApprovalDecided = onApprovalDecided ?? defaultPipeline.onApprovalDecided;
@@ -410,7 +412,7 @@ export function createMetricsServer({
 
       const analyzeMatch = req.method === 'POST' && /^\/api\/alerts\/([^/]+)\/analyze$/.exec(pathname);
       if (analyzeMatch) {
-        const result = await handleAnalyzeAlert(analyzeMatch[1], { analyzeAlertFn, now });
+        const result = await handleAnalyzeAlert(analyzeMatch[1], { analyzeAlertFn, llmClient, now });
         return reply(result.status, result.body);
       }
 

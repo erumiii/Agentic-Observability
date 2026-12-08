@@ -40,7 +40,7 @@ Implemented:
 - persisted dashboard view config (`GET /api/dashboard`, `PUT /api/dashboard`, `dashboards` table)
 - host metadata store (`GET/PUT /api/hosts/<host-id>/metadata`, `host_metadata` table)
 - persisted alert transition evaluation (`missing_heartbeat`, `cpu_high`, `memory_high`, `disk_high`, `service_down`) with optional background evaluator (`startAlertEvaluator`) and audit history (`GET /api/alerts`, `GET /api/audit`, `alerts` and `audit_events` tables)
-- Hermes raw-metrics context builder (`hermes-context.js`), whitelist-enforced incident analyzer (`hermes.js`, `hermes-service.js`), and engineer APIs (`POST /api/alerts/:id/analyze`, `GET /api/hermes/analyses`, `hermes_analyses` table)
+- Hermes raw-metrics context builder (`hermes-context.js`), pluggable BYOK OpenAI-compatible LLM adapter with strict whitelist validation & deterministic fallback (`hermes-llm.js`, `hermes.js`, `hermes-service.js`), and engineer APIs (`POST /api/alerts/:id/analyze`, `GET /api/hermes/analyses`, `hermes_analyses` table)
 - persisted human approval workflow (`approval_requests` table, `approval.js`, `approval-service.js`, `telegram-channel.js`) with engineer APIs (`GET /api/approvals`, `POST /api/approvals`, `POST /api/approvals/:id/decision`) and authenticated Telegram webhook (`POST /webhooks/telegram`)
 - safe whitelist remediation executor (`remediation_executions` table, `remediation-service.js`, `apps/collector/src/remediation-executor.js`) with engineer APIs (`GET /api/remediations`, `POST /api/approvals/:id/execute`) and collector polling endpoints (`GET /remediations/pending`, `POST /remediations/:id/result`)
 - automated incident pipeline (`incident-pipeline.js`: `alert.opened -> Hermes -> Telegram approval request`, and `approval.approved -> queued remediation`, configurable via `AUTO_ANALYZE_ON_ALERT` and `AUTO_EXECUTE_ON_APPROVAL`)
@@ -108,13 +108,14 @@ Implemented:
 - **Sprint 6:** Done (whitelist-only `execFile` remediation executor, approval-gated execution queue, failure/stdout/stderr capture, audit events, and Remediation Executions UI).
 - **Sprint 7:** Done (repeatable E2E incident flow test `tests/e2e/incident-flow.test.js`, full Chrome dashboard walkthrough, and Phase 2 completion).
 - **Sprint 8:** Done (automated incident pipeline `P3-01`: auto-Hermes + Telegram request on `alert.opened` and auto-queue on `approval.approved`, deduplicated).
-- **Sprint 9 (Next):** Pluggable Hermes LLM Adapter (`P3-02`, see `docs/phase-3/roadmap.md`).
+- **Sprint 9:** Done (pluggable BYOK OpenAI-compatible LLM adapter `P3-02` with strict `WHITELIST_ACTIONS` enforcement and deterministic fallback).
+- **Sprint 10 (Next):** Configurable safe whitelist action mapping on collector (`P3-03`, see `docs/phase-3/roadmap.md`).
 
 ## 7) Known gaps / next work
 Phase 3 decisions and roadmap:
 - Decisions & audit traceability: `docs/decisions/2026-12-08-phase-3-decisions.md`
 - Roadmap (Sprints 8–11): `docs/phase-3/roadmap.md`
-- Immediate next step: create `docs/phase-3/sprint-9-tasks.md` and implement Sprint 9 (Pluggable Hermes LLM Adapter with strict `WHITELIST_ACTIONS` enforcement and deterministic fallback).
+- Immediate next step: create `docs/phase-3/sprint-10-tasks.md` and implement Sprint 10 (Configurable safe whitelist action mapping on collector with `execFile` and binary allowlist).
 
 ## 8) Relevant test commands
 - `npm test` (unit + UI tests; PG integration tests skip without `TEST_DATABASE_URL`)
