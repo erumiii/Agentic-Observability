@@ -1,0 +1,5 @@
+{
+  "name": "observability-platform-web",
+  "private": true,
+  "type": "module"
+}
