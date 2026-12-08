@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { handleMetricsIngest } from './metrics-route.js';
 import {
+  checkDatabaseReady,
   getHostMetadata,
   ingestMetric,
   listHosts,
@@ -111,6 +112,7 @@ export function createMetricsServer({
   queryRemediationsFn = queryRemediations,
   claimRemediationsFn = claimPendingRemediations,
   recordResultFn = recordRemediationResult,
+  checkReadyFn = checkDatabaseReady,
   telegramChannel = null,
   llmClient = null,
   autoAnalyzeOnAlert = false,
@@ -144,6 +146,19 @@ export function createMetricsServer({
 
     const url = new URL(req.url ?? '/', 'http://localhost');
     const pathname = url.pathname;
+
+    // 0) Liveness and database readiness probes (no secrets leaked)
+    if (req.method === 'GET' && pathname === '/healthz') {
+      return reply(200, { status: 'ok' });
+    }
+    if (req.method === 'GET' && pathname === '/readyz') {
+      try {
+        await checkReadyFn();
+        return reply(200, { status: 'ready' });
+      } catch {
+        return reply(503, { status: 'unavailable' });
+      }
+    }
 
     // 1) Static web UI assets (never contain credentials or METRICS_TOKEN)
     if (req.method === 'GET' && pathname === '/favicon.ico') {

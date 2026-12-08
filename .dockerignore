@@ -1,0 +1,9 @@
+node_modules
+.git
+.gemini
+*.jsonl
+.env
+.env.*
+*.log
+tests
+docs

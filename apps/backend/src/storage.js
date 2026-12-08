@@ -164,3 +164,23 @@ export async function upsertHostMetadata(
   );
   return mapHostMetadataRow(rows[0]);
 }
+
+export async function checkDatabaseReady(client = db) {
+  await client.query('SELECT 1');
+  return true;
+}
+
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
+
+/**
+ * Delete expired metric samples older than retentionDays.
+ * Never touches alerts, analyses, approvals, remediations, or audit_events.
+ */
+export async function pruneOldMetrics({ retentionDays = 30, now = Date.now() } = {}, client = db) {
+  if (!Number.isFinite(retentionDays) || retentionDays < 1) {
+    throw new Error('retentionDays must be >= 1');
+  }
+  const cutoff = new Date(now - retentionDays * MS_PER_DAY);
+  const { rowCount } = await client.query('DELETE FROM metrics WHERE timestamp < $1', [cutoff]);
+  return rowCount ?? 0;
+}

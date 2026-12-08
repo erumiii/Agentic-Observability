@@ -29,10 +29,24 @@ The collector and the engineer dashboard use **separate credentials**:
 - `REMEDIATION_MAP_PATH` (optional on collector, Sprint 10): Path to a read-only JSON file mapping `<targetService>.<whitelistedAction>` to `{ "bin": "<allowed-binary>", "args": [...] }` (`ALLOWED_BINARIES` only, `execFile` without shell; falls back to `systemctl`).
 - `AUTO_ANALYZE_ON_ALERT` and `AUTO_EXECUTE_ON_APPROVAL` (optional, default `true` in `main.js`, Sprint 8): Automatically trigger Hermes analysis + Telegram approval request when a new alert opens, and queue whitelisted execution as soon as an engineer approves.
 - `HERMES_LLM_URL`, `HERMES_LLM_API_KEY` (optional for local Ollama), `HERMES_LLM_MODEL`, and `HERMES_LLM_TIMEOUT_MS` (optional, Sprint 9): BYOK OpenAI-compatible chat-completions endpoint for Hermes diagnosis. Unconfigured, failing, or non-whitelisted LLM responses fall back automatically to deterministic rules.
+- `METRICS_RETENTION_DAYS` (optional, default `30`, Sprint 11) and `METRICS_RETENTION_INTERVAL_MS`: Automatically prunes expired rows from `metrics` while preserving `alerts`, approvals, remediations, and `audit_events` (`0` disables).
 
 > **Security requirement:** Keep `LISTEN_HOST=127.0.0.1` for local use. Before exposing the dashboard remotely, place it behind a **TLS reverse proxy** (HTTPS) and set `DASHBOARD_SECURE_COOKIE=true`.
 
-### 3. Local Startup
+### 3. Production Deployment (Docker Compose + Caddy TLS)
+
+Copy `.env.example` to `.env`, set strong secrets, and launch PostgreSQL + automated migrations + backend + Caddy TLS proxy:
+
+```bash
+cp .env.example .env
+docker compose up -d --build
+```
+
+Health & readiness probes:
+- `GET /healthz` -> `200 { "status": "ok" }` (process liveness)
+- `GET /readyz` -> `200 { "status": "ready" }` or `503 { "status": "unavailable" }` (PostgreSQL connectivity)
+
+### 4. Local Startup
 
 Start the backend (which serves the ingest listener, engineer APIs, and the self-hosted web UI):
 
@@ -50,7 +64,7 @@ Start the Linux collector on the monitored Linux VM (see `apps/collector/README.
 BACKEND_URL=http://127.0.0.1:8080 METRICS_TOKEN=collector-ingest-token node apps/collector/src/main.js
 ```
 
-### 4. Browser Access
+### 5. Browser Access
 
 Open `http://127.0.0.1:8080/` in a browser and sign in with `DASHBOARD_USERNAME` and `DASHBOARD_PASSWORD`.
 
@@ -61,7 +75,7 @@ From the dashboard you can:
 - Save the dashboard view (`PUT /api/dashboard`) so it persists across backend restarts
 - View persisted open/resolved alerts (`missing_heartbeat`, `cpu_high`) and audit history
 
-### 5. Running Tests
+### 6. Running Tests
 
 Run unit and UI tests:
 

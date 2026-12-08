@@ -45,6 +45,7 @@ Implemented:
 - safe whitelist remediation executor (`remediation_executions` table, `remediation-service.js`, `apps/collector/src/remediation-executor.js`) with engineer APIs (`GET /api/remediations`, `POST /api/approvals/:id/execute`) and collector polling endpoints (`GET /remediations/pending`, `POST /remediations/:id/result`)
 - automated incident pipeline (`incident-pipeline.js`: `alert.opened -> Hermes -> Telegram approval request`, and `approval.approved -> queued remediation`, configurable via `AUTO_ANALYZE_ON_ALERT` and `AUTO_EXECUTE_ON_APPROVAL`)
 - schema migration runner (`npm run migrate` / `apps/backend/src/migrate.js`)
+- operational hardening: `/healthz`, `/readyz`, PostgreSQL metric retention pruning (`retention.js`), `Dockerfile`, `docker-compose.yml` + `deploy/Caddyfile` TLS proxy, and `.env.example`
 - static asset serving for the self-hosted web UI (`GET /`, `/styles.css`, `/client.js`, `/chart.js`, `/escape.js`, `/favicon.ico`)
 
 Important files:
@@ -110,13 +111,10 @@ Implemented:
 - **Sprint 8:** Done (automated incident pipeline `P3-01`: auto-Hermes + Telegram request on `alert.opened` and auto-queue on `approval.approved`, deduplicated).
 - **Sprint 9:** Done (pluggable BYOK OpenAI-compatible LLM adapter `P3-02` with strict `WHITELIST_ACTIONS` enforcement and deterministic fallback).
 - **Sprint 10:** Done (configurable allowlisted remediation action mapping `P3-03` via `REMEDIATION_MAP_PATH` with `ALLOWED_BINARIES` and `execFile`).
-- **Sprint 11 (Next):** Production Packaging & Retention (`P3-04`, see `docs/phase-3/roadmap.md`).
+- **Sprint 11:** Done (production packaging & retention `P3-04`: `/healthz`, `/readyz`, `pruneOldMetrics` retention scheduler, `Dockerfile`, and `docker-compose.yml` + Caddy TLS proxy).
 
 ## 7) Known gaps / next work
-Phase 3 decisions and roadmap:
-- Decisions & audit traceability: `docs/decisions/2026-12-08-phase-3-decisions.md`
-- Roadmap (Sprints 8–11): `docs/phase-3/roadmap.md`
-- Immediate next step: create `docs/phase-3/sprint-11-tasks.md` and implement Sprint 11 (`/healthz`, `/readyz`, PostgreSQL metric retention pruning, `Dockerfile`, `docker-compose.yml` + TLS reverse proxy).
+All Phase 2 and Phase 3 exit criteria (`docs/phase-2/roadmap.md`, `docs/phase-3/roadmap.md`, and `docs/decisions/2026-12-08-phase-3-decisions.md`) are satisfied and verified. Any future Phase 4 scope (e.g. multi-host fleet RBAC, distributed traces, or logs correlation) should start from a new decision record in `docs/decisions/`.
 
 ## 8) Relevant test commands
 - `npm test` (unit + UI tests; PG integration tests skip without `TEST_DATABASE_URL`)

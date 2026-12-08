@@ -3,6 +3,11 @@ import { evaluateAllHostAlerts, startAlertEvaluator } from './alert-service.js';
 import { createTelegramChannel } from './telegram-channel.js';
 import { createIncidentPipeline } from './incident-pipeline.js';
 import { createHermesLlmClient } from './hermes-llm.js';
+import {
+  DEFAULT_RETENTION_DAYS,
+  DEFAULT_RETENTION_INTERVAL_MS,
+  startRetentionScheduler,
+} from './retention.js';
 
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', '::1', 'localhost']);
 const listenHost = process.env.LISTEN_HOST ?? '127.0.0.1';
@@ -10,6 +15,8 @@ const port = Number(process.env.PORT ?? 8080);
 const evalIntervalMs = Number(process.env.ALERT_EVAL_INTERVAL_MS ?? 15000);
 const autoAnalyzeOnAlert = process.env.AUTO_ANALYZE_ON_ALERT !== 'false';
 const autoExecuteOnApproval = process.env.AUTO_EXECUTE_ON_APPROVAL !== 'false';
+const retentionDays = Number(process.env.METRICS_RETENTION_DAYS ?? DEFAULT_RETENTION_DAYS);
+const retentionIntervalMs = Number(process.env.METRICS_RETENTION_INTERVAL_MS ?? DEFAULT_RETENTION_INTERVAL_MS);
 
 if (!LOOPBACK_HOSTS.has(listenHost)) {
   console.warn(
@@ -65,13 +72,22 @@ if (Number.isFinite(evalIntervalMs) && evalIntervalMs > 0) {
   });
 }
 
+let retention = null;
+if (Number.isFinite(retentionDays) && retentionDays >= 1 && Number.isFinite(retentionIntervalMs) && retentionIntervalMs > 0) {
+  retention = startRetentionScheduler({ retentionDays, intervalMs: retentionIntervalMs });
+}
+
 const shutdown = () => {
   evaluator?.stop();
+  retention?.stop();
   server.close();
 };
 process.on('SIGTERM', shutdown);
 process.on('SIGINT', shutdown);
-server.on('close', () => evaluator?.stop());
+server.on('close', () => {
+  evaluator?.stop();
+  retention?.stop();
+});
 
 server.listen(port, listenHost, () => {
   console.log(`Metrics ingest listening on ${server.address().address}:${server.address().port}`);
