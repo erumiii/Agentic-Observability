@@ -8,60 +8,88 @@
 </head>
 <body>
   <section id="login-view" class="login-shell" hidden>
+    <div class="login-glow" aria-hidden="true"></div>
     <div class="login-card">
+      <span class="eyebrow">ENGINEER ACCESS</span>
       <h1>Observability Platform</h1>
-      <p class="subtitle">Engineer access boundary — sign in with your dashboard credentials.</p>
+      <p class="subtitle">Sign in with your engineer dashboard credentials to inspect hosts, alerts, and Hermes diagnoses.</p>
       <form id="login-form">
-        <label for="login-username">Username</label>
-        <input id="login-username" name="username" type="text" autocomplete="username" value="engineer" required>
+        <div class="field">
+          <label for="login-username">Username</label>
+          <input id="login-username" name="username" type="text" autocomplete="username" value="engineer" required>
+        </div>
 
-        <label for="login-password">Password</label>
-        <input id="login-password" name="password" type="password" autocomplete="current-password" required>
+        <div class="field">
+          <label for="login-password">Password</label>
+          <input id="login-password" name="password" type="password" autocomplete="current-password" required>
+        </div>
 
         <div id="login-error" class="status-banner error" role="alert" hidden></div>
-        <button id="login-submit" type="submit" class="btn btn-primary">Sign In</button>
+        <button id="login-submit" type="submit" class="btn btn-primary btn-lg">Sign In</button>
       </form>
     </div>
   </section>
 
   <div id="app-view" class="app-shell" hidden>
     <header class="topbar">
-      <div>
+      <div class="brand-block">
+        <span class="eyebrow">SELF-HOSTED OBSERVABILITY</span>
         <h1>Observability Platform + Hermes</h1>
-        <p class="subtitle">Single-VM metrics, persisted alerts, and audit history</p>
+        <p class="subtitle">Single-VM telemetry, human-gated remediation, and full audit trail</p>
       </div>
       <div class="topbar-actions">
         <span id="session-user" class="user-pill"></span>
-        <label class="toggle-label">
-          <input id="auto-refresh-toggle" type="checkbox" checked>
-          Auto-refresh (5s)
-        </label>
-        <button id="refresh-btn" type="button" class="btn">Refresh</button>
-        <button id="logout-btn" type="button" class="btn">Sign Out</button>
+        <button id="logout-btn" type="button" class="btn btn-ghost">Sign Out</button>
       </div>
     </header>
 
     <div id="global-status" class="status-banner" role="status" aria-live="polite" hidden></div>
 
     <main class="layout">
-      <section class="card" aria-labelledby="hosts-heading">
+      <section class="card card-hosts" aria-labelledby="hosts-heading">
         <div class="section-header">
-          <h2 id="hosts-heading">Monitored Hosts</h2>
+          <div>
+            <span class="eyebrow">INFRASTRUCTURE</span>
+            <h2 id="hosts-heading">Monitored Hosts</h2>
+          </div>
         </div>
         <div id="hosts-list" class="hosts-list"></div>
       </section>
 
-      <section class="card" aria-labelledby="builder-heading">
+      <section class="card card-canvas" aria-labelledby="builder-heading">
         <div class="section-header">
-          <h2 id="builder-heading">Dashboard View &amp; Metric Panels</h2>
+          <div>
+            <span class="eyebrow">TELEMETRY CANVAS</span>
+            <h2 id="builder-heading">Dashboard View &amp; Metric Panels</h2>
+          </div>
           <div class="builder-controls">
-            <label for="range-select">Range</label>
-            <select id="range-select">
-              <option value="900000">Last 15 minutes</option>
-              <option value="3600000">Last 1 hour</option>
-              <option value="21600000">Last 6 hours</option>
-              <option value="86400000">Last 24 hours</option>
-            </select>
+            <button id="refresh-btn" type="button" class="btn btn-login btn-icon" aria-label="Refresh dashboard" title="Refresh dashboard">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+                <polyline points="21 3 21 9 15 9" />
+              </svg>
+            </button>
+            <div class="control-group">
+              <label for="auto-refresh-select">Auto-refresh</label>
+              <select id="auto-refresh-select">
+                <option value="0">Off</option>
+                <option value="5000" selected>5 seconds</option>
+                <option value="10000">10 seconds</option>
+                <option value="30000">30 seconds</option>
+                <option value="60000">1 minute</option>
+                <option value="300000">5 minutes</option>
+                <option value="900000">15 minutes</option>
+              </select>
+            </div>
+            <div class="control-group">
+              <label for="range-select">Range</label>
+              <select id="range-select">
+                <option value="900000">Last 15 minutes</option>
+                <option value="3600000">Last 1 hour</option>
+                <option value="21600000">Last 6 hours</option>
+                <option value="86400000">Last 24 hours</option>
+              </select>
+            </div>
             <button id="save-view-btn" type="button" class="btn btn-primary">Save View</button>
           </div>
         </div>
@@ -75,23 +103,29 @@
             <label for="metric-select">Discovered Metric</label>
             <select id="metric-select"></select>
           </div>
-          <button id="add-panel-btn" type="submit" class="btn">Add Panel</button>
+          <button id="add-panel-btn" type="submit" class="btn btn-outline">Add Panel</button>
         </form>
 
         <div id="panels-grid" class="panels-grid"></div>
       </section>
 
       <div class="split-grid">
-        <section class="card" aria-labelledby="alerts-heading">
+        <section class="card card-core" aria-labelledby="alerts-heading">
           <div class="section-header">
-            <h2 id="alerts-heading">Persisted Alerts</h2>
+            <div>
+              <span class="eyebrow">DETECTION ENGINE</span>
+              <h2 id="alerts-heading">Persisted Alerts</h2>
+            </div>
           </div>
           <div id="alerts-list" class="record-list"></div>
         </section>
 
-        <section class="card" aria-labelledby="hermes-heading">
+        <section class="card card-pro" aria-labelledby="hermes-heading">
           <div class="section-header">
-            <h2 id="hermes-heading">Hermes Diagnoses &amp; Recommendations</h2>
+            <div>
+              <span class="eyebrow">HERMES AGENT</span>
+              <h2 id="hermes-heading">Hermes Diagnoses &amp; Recommendations</h2>
+            </div>
           </div>
           <div id="hermes-list" class="record-list"></div>
         </section>
@@ -100,26 +134,40 @@
       <div class="split-grid">
         <section class="card" aria-labelledby="approvals-heading">
           <div class="section-header">
-            <h2 id="approvals-heading">Approval Queue</h2>
+            <div>
+              <span class="eyebrow">HUMAN APPROVAL GATE</span>
+              <h2 id="approvals-heading">Approval Queue</h2>
+            </div>
           </div>
           <div id="approvals-list" class="record-list"></div>
         </section>
 
         <section class="card" aria-labelledby="remediations-heading">
           <div class="section-header">
-            <h2 id="remediations-heading">Remediation Executions</h2>
+            <div>
+              <span class="eyebrow">WHITELIST EXECUTOR</span>
+              <h2 id="remediations-heading">Remediation Executions</h2>
+            </div>
           </div>
           <div id="remediations-list" class="record-list"></div>
         </section>
       </div>
 
-      <section class="card" aria-labelledby="audit-heading">
+      <section class="card card-audit" aria-labelledby="audit-heading">
         <div class="section-header">
-          <h2 id="audit-heading">Audit History</h2>
+          <div>
+            <span class="eyebrow">IMMUTABLE AUDIT TRAIL</span>
+            <h2 id="audit-heading">Audit History</h2>
+          </div>
         </div>
         <div id="audit-list" class="record-list"></div>
       </section>
     </main>
+
+    <footer class="app-footer">
+      <span>Observability Platform + Hermes · Single-VM Metrics &amp; Approval-Gated Operations</span>
+      <span>Credentials isolated from collector ingest</span>
+    </footer>
   </div>
 
   <script type="module" src="/client.js"></script>

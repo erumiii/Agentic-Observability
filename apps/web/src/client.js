@@ -33,7 +33,7 @@ const rangeSelect = document.getElementById('range-select');
 const addPanelForm = document.getElementById('add-panel-form');
 const saveViewBtn = document.getElementById('save-view-btn');
 const refreshBtn = document.getElementById('refresh-btn');
-const autoRefreshToggle = document.getElementById('auto-refresh-toggle');
+const autoRefreshSelect = document.getElementById('auto-refresh-select');
 const logoutBtn = document.getElementById('logout-btn');
 const panelsGrid = document.getElementById('panels-grid');
 const alertsList = document.getElementById('alerts-list');
@@ -458,10 +458,11 @@ async function refreshLiveData() {
 
 function startAutoRefresh() {
   stopAutoRefresh();
-  if (!state.authenticated || !autoRefreshToggle.checked) return;
+  const intervalMs = Number(autoRefreshSelect.value);
+  if (!state.authenticated || !Number.isFinite(intervalMs) || intervalMs <= 0) return;
   state.refreshTimer = setInterval(() => {
     refreshLiveData();
-  }, 5000);
+  }, intervalMs);
 }
 
 function stopAutoRefresh() {
@@ -696,9 +697,8 @@ refreshBtn.addEventListener('click', () => {
   refreshLiveData();
 });
 
-autoRefreshToggle.addEventListener('change', () => {
-  if (autoRefreshToggle.checked) startAutoRefresh();
-  else stopAutoRefresh();
+autoRefreshSelect.addEventListener('change', () => {
+  startAutoRefresh();
 });
 
 async function bootstrap() {
