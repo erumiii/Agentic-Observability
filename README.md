@@ -11,4 +11,4 @@ Set `DATABASE_URL` to a PostgreSQL connection string, then apply `apps/backend/s
 
 Run `npm test` for the unit tests. To include the real PostgreSQL schema, restart-boundary and filtered-query integration test, set `TEST_DATABASE_URL` to a disposable PostgreSQL database and run `npm test` again. The test creates and drops its own randomly named schema; the database user must have `CREATE` permission.
 
-The current route functions are callable handlers, not an HTTP listener. The collector, dashboard, approval and remediation components remain scaffolds; no real incident execution is claimed.
+Sprint 2 adds an authenticated HTTP ingest listener (`node apps/backend/src/main.js`) and a real Linux collector (`node apps/collector/src/main.js`); see `apps/collector/README.md` for setup. The dashboard, approval and remediation components remain scaffolds; there is still no real incident execution.

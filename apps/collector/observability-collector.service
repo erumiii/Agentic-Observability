@@ -1,0 +1,20 @@
+[Unit]
+Description=Agentic Observability Linux metrics collector
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=observability
+WorkingDirectory=/opt/agentic-observability
+EnvironmentFile=/etc/agentic-observability/collector.env
+ExecStart=/usr/bin/node /opt/agentic-observability/apps/collector/src/main.js
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

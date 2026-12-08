@@ -17,3 +17,8 @@ test('detectAlerts flags a stale heartbeat', () => {
 
   assert.ok(alerts.some((alert) => alert.type === 'missing_heartbeat'));
 });
+
+test('detectAlerts marks last heartbeat stale after two collector intervals', () => {
+  assert.equal(detectAlerts([{ name: 'host.heartbeat', value: 1, timestamp: 1000 }], 31001).some((alert) => alert.type === 'missing_heartbeat'), true);
+  assert.equal(detectAlerts([{ name: 'host.heartbeat', value: 1, timestamp: 1000 }], 31000).some((alert) => alert.type === 'missing_heartbeat'), false);
+});
