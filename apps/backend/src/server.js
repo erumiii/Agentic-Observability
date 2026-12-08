@@ -5,12 +5,14 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { handleMetricsIngest } from './metrics-route.js';
 import {
+  getHostMetadata,
   ingestMetric,
   listHosts,
   listMetricCatalog,
   metricExists,
   queryMetrics,
   queryMetricsBounded,
+  upsertHostMetadata,
 } from './storage.js';
 import { detectAlerts } from './detection.js';
 import {
@@ -22,14 +24,19 @@ import {
 import { loadDashboardConfig, saveDashboardConfig } from './dashboard-store.js';
 import { evaluateAllHostAlerts, queryAlerts } from './alert-service.js';
 import { persistAuditEvent, queryAuditEvents } from './audit-log.js';
+import { analyzeAlertById, queryHermesAnalyses } from './hermes-service.js';
 import {
+  handleAnalyzeAlert,
   handleGetDashboard,
+  handleGetHostMetadata,
   handleListAlerts,
   handleListAuditEvents,
+  handleListHermesAnalyses,
   handleListHosts,
   handleListMetricCatalog,
   handleQuerySeries,
   handleSaveDashboard,
+  handleUpsertHostMetadata,
 } from './dashboard-api.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -77,6 +84,10 @@ export function createMetricsServer({
   queryAlertsFn = queryAlerts,
   persistAuditFn = persistAuditEvent,
   queryAuditFn = queryAuditEvents,
+  analyzeAlertFn = analyzeAlertById,
+  queryAnalysesFn = queryHermesAnalyses,
+  getMetadataFn = getHostMetadata,
+  upsertMetadataFn = upsertHostMetadata,
   webDir = DEFAULT_WEB_DIR,
 }) {
   if (!token) throw new Error('METRICS_TOKEN is required');
@@ -250,6 +261,47 @@ export function createMetricsServer({
       if (req.method === 'GET' && pathname === '/api/audit') {
         const result = await handleListAuditEvents(url.searchParams, { queryAuditFn });
         return reply(result.status, result.body);
+      }
+
+      if (req.method === 'GET' && pathname === '/api/hermes/analyses') {
+        const result = await handleListHermesAnalyses(url.searchParams, { queryAnalysesFn });
+        return reply(result.status, result.body);
+      }
+
+      const analyzeMatch = req.method === 'POST' && /^\/api\/alerts\/([^/]+)\/analyze$/.exec(pathname);
+      if (analyzeMatch) {
+        const result = await handleAnalyzeAlert(analyzeMatch[1], { analyzeAlertFn, now });
+        return reply(result.status, result.body);
+      }
+
+      const metadataMatch = /^\/api\/hosts\/([^/]+)\/metadata$/.exec(pathname);
+      if (metadataMatch) {
+        let hostId;
+        try {
+          hostId = decodeURIComponent(metadataMatch[1]);
+        } catch {
+          return reply(400, { error: 'Invalid host ID' });
+        }
+        if (req.method === 'GET') {
+          const result = await handleGetHostMetadata(hostId, { getMetadataFn });
+          return reply(result.status, result.body);
+        }
+        if (req.method === 'PUT') {
+          try {
+            const body = await readJsonBody(req);
+            const result = await handleUpsertHostMetadata(hostId, body, session, {
+              upsertMetadataFn,
+              persistAuditFn,
+              now,
+            });
+            return reply(result.status, result.body);
+          } catch (error) {
+            if (error?.code === 'PAYLOAD_TOO_LARGE') return reply(413, { error: 'Payload too large' });
+            return reply(error instanceof SyntaxError ? 400 : 503, {
+              error: error instanceof SyntaxError ? 'Invalid JSON' : 'Metadata storage unavailable',
+            });
+          }
+        }
       }
     }
 

@@ -12,6 +12,7 @@ const state = {
   },
   seriesByKey: new Map(),
   alerts: [],
+  hermesAnalyses: [],
   auditEvents: [],
   loading: false,
   refreshTimer: null,
@@ -34,6 +35,7 @@ const autoRefreshToggle = document.getElementById('auto-refresh-toggle');
 const logoutBtn = document.getElementById('logout-btn');
 const panelsGrid = document.getElementById('panels-grid');
 const alertsList = document.getElementById('alerts-list');
+const hermesList = document.getElementById('hermes-list');
 const auditList = document.getElementById('audit-list');
 
 function panelKey(panel) {
@@ -228,6 +230,41 @@ function renderAlerts() {
           </div>
           <div class="record-meta">Opened: ${escapeHtml(formatTimestamp(alert.openedAt))}</div>
           ${alert.resolvedAt ? `<div class="record-meta">Resolved: ${escapeHtml(formatTimestamp(alert.resolvedAt))}</div>` : ''}
+          <div class="record-actions">
+            <button type="button" class="btn" data-analyze-alert="${escapeHtml(alert.id)}">Analyze with Hermes</button>
+          </div>
+        </article>
+      `;
+    })
+    .join('');
+}
+
+function renderHermesAnalyses() {
+  if (state.hermesAnalyses.length === 0) {
+    hermesList.innerHTML = '<div class="empty-state">No Hermes analyses generated yet. Click "Analyze with Hermes" on an alert.</div>';
+    return;
+  }
+
+  hermesList.innerHTML = state.hermesAnalyses
+    .map((analysis) => {
+      const confClass =
+        analysis.confidence === 'high'
+          ? 'badge-high'
+          : analysis.confidence === 'medium'
+            ? 'badge-medium'
+            : 'badge-low';
+      const actionText = analysis.recommendedAction
+        ? `${analysis.recommendedAction} (approval required)`
+        : 'Manual check required';
+      return `
+        <article class="record-item">
+          <div class="record-top">
+            <strong>${escapeHtml(analysis.alertType)} — ${escapeHtml(analysis.hostId)}</strong>
+            <span class="badge ${confClass}">${escapeHtml(analysis.confidence)}</span>
+          </div>
+          <div>${escapeHtml(analysis.diagnosis)}</div>
+          <div class="record-meta">Action: <strong>${escapeHtml(actionText)}</strong>${analysis.targetService ? ` · Service: ${escapeHtml(analysis.targetService)}` : ''}</div>
+          <div class="record-meta">Analyzed: ${escapeHtml(formatTimestamp(analysis.createdAt))}</div>
         </article>
       `;
     })
@@ -280,11 +317,12 @@ async function refreshAllSeries() {
 
 async function loadInitialDashboard() {
   try {
-    const [hostsRes, catalogRes, dashRes, alertsRes, auditRes] = await Promise.all([
+    const [hostsRes, catalogRes, dashRes, alertsRes, hermesRes, auditRes] = await Promise.all([
       apiFetch('/api/hosts'),
       apiFetch('/api/metrics/catalog'),
       apiFetch('/api/dashboard'),
       apiFetch('/api/alerts'),
+      apiFetch('/api/hermes/analyses'),
       apiFetch('/api/audit'),
     ]);
     state.hosts = hostsRes.hosts ?? [];
@@ -294,12 +332,14 @@ async function loadInitialDashboard() {
       panels: Array.isArray(dashRes.panels) ? dashRes.panels : [],
     };
     state.alerts = alertsRes.alerts ?? [];
+    state.hermesAnalyses = hermesRes.analyses ?? [];
     state.auditEvents = auditRes.events ?? [];
 
     renderHosts();
     populateCatalogSelectors();
     renderPanels();
     renderAlerts();
+    renderHermesAnalyses();
     renderAudit();
 
     await refreshAllSeries();
@@ -310,20 +350,23 @@ async function loadInitialDashboard() {
 
 async function refreshLiveData() {
   try {
-    const [hostsRes, catalogRes, alertsRes, auditRes] = await Promise.all([
+    const [hostsRes, catalogRes, alertsRes, hermesRes, auditRes] = await Promise.all([
       apiFetch('/api/hosts'),
       apiFetch('/api/metrics/catalog'),
       apiFetch('/api/alerts'),
+      apiFetch('/api/hermes/analyses'),
       apiFetch('/api/audit'),
     ]);
     state.hosts = hostsRes.hosts ?? [];
     state.catalog = catalogRes.metrics ?? [];
     state.alerts = alertsRes.alerts ?? [];
+    state.hermesAnalyses = hermesRes.analyses ?? [];
     state.auditEvents = auditRes.events ?? [];
 
     renderHosts();
     populateCatalogSelectors();
     renderAlerts();
+    renderHermesAnalyses();
     renderAudit();
     await refreshAllSeries();
   } catch (error) {
@@ -456,6 +499,31 @@ saveViewBtn.addEventListener('click', async () => {
     renderAudit();
   } catch (error) {
     showStatus(error.message, 'error');
+  }
+});
+
+alertsList.addEventListener('click', async (event) => {
+  const button = event.target.closest('button[data-analyze-alert]');
+  if (!button) return;
+  const alertId = button.dataset.analyzeAlert;
+  if (!alertId) return;
+
+  button.disabled = true;
+  try {
+    await apiFetch(`/api/alerts/${encodeURIComponent(alertId)}/analyze`, { method: 'POST' });
+    showStatus(`Hermes analysis recorded for alert #${alertId}.`, 'ok');
+    const [hermesRes, auditRes] = await Promise.all([
+      apiFetch('/api/hermes/analyses'),
+      apiFetch('/api/audit'),
+    ]);
+    state.hermesAnalyses = hermesRes.analyses ?? [];
+    state.auditEvents = auditRes.events ?? [];
+    renderHermesAnalyses();
+    renderAudit();
+  } catch (error) {
+    showStatus(error.message, 'error');
+  } finally {
+    button.disabled = false;
   }
 });
 

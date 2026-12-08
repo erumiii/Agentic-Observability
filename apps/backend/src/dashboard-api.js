@@ -1,10 +1,12 @@
 import { detectAlerts } from './detection.js';
 import {
+  getHostMetadata,
   listHosts,
   listMetricCatalog,
   metricExists,
   queryMetrics,
   queryMetricsBounded,
+  upsertHostMetadata,
 } from './storage.js';
 import {
   MAX_TIME_RANGE_MS,
@@ -14,6 +16,7 @@ import {
 } from './dashboard-store.js';
 import { evaluateAllHostAlerts, queryAlerts } from './alert-service.js';
 import { persistAuditEvent, queryAuditEvents } from './audit-log.js';
+import { analyzeAlertById, queryHermesAnalyses } from './hermes-service.js';
 
 export const DEFAULT_HOSTS_LIMIT = 100;
 export const MAX_HOSTS_LIMIT = 500;
@@ -24,6 +27,8 @@ export const DEFAULT_ALERTS_LIMIT = 50;
 export const MAX_ALERTS_LIMIT = 200;
 export const DEFAULT_AUDIT_LIMIT = 50;
 export const MAX_AUDIT_LIMIT = 200;
+export const DEFAULT_HERMES_LIMIT = 50;
+export const MAX_HERMES_LIMIT = 200;
 
 function parseBoundedLimit(raw, defaultLimit, maxLimit, required = false) {
   if (raw === null || raw === undefined || raw === '') {
@@ -220,5 +225,116 @@ export async function handleListAuditEvents(searchParams, {
     return { status: 200, body: { events } };
   } catch {
     return { status: 503, body: { error: 'Audit storage unavailable' } };
+  }
+}
+
+export async function handleListHermesAnalyses(searchParams, {
+  queryAnalysesFn = queryHermesAnalyses,
+} = {}) {
+  const limitCheck = parseBoundedLimit(searchParams.get('limit'), DEFAULT_HERMES_LIMIT, MAX_HERMES_LIMIT);
+  if (!limitCheck.ok) {
+    return { status: 400, body: { error: limitCheck.error } };
+  }
+  const rawHostId = searchParams.get('hostId');
+  const hostId = rawHostId !== null && rawHostId.trim() !== '' ? rawHostId.trim() : undefined;
+  const rawAlertId = searchParams.get('alertId');
+  let alertId;
+  if (rawAlertId !== null && rawAlertId.trim() !== '') {
+    if (!/^\d+$/.test(rawAlertId.trim())) {
+      return { status: 400, body: { error: 'alertId must be a positive integer' } };
+    }
+    alertId = rawAlertId.trim();
+  }
+
+  try {
+    const analyses = await queryAnalysesFn({ hostId, alertId, limit: limitCheck.value });
+    return { status: 200, body: { analyses } };
+  } catch {
+    return { status: 503, body: { error: 'Hermes storage unavailable' } };
+  }
+}
+
+export async function handleAnalyzeAlert(alertId, {
+  analyzeAlertFn = analyzeAlertById,
+  now = Date.now,
+} = {}) {
+  if (!/^\d+$/.test(String(alertId ?? ''))) {
+    return { status: 400, body: { error: 'Invalid alert id' } };
+  }
+
+  try {
+    const analysis = await analyzeAlertFn(String(alertId), { now: now() });
+    if (!analysis) {
+      return { status: 404, body: { error: 'Alert not found' } };
+    }
+    return { status: 201, body: { analysis } };
+  } catch {
+    return { status: 503, body: { error: 'Hermes analysis unavailable' } };
+  }
+}
+
+export async function handleGetHostMetadata(hostId, {
+  getMetadataFn = getHostMetadata,
+} = {}) {
+  if (typeof hostId !== 'string' || !hostId.trim()) {
+    return { status: 400, body: { error: 'Invalid host ID' } };
+  }
+  try {
+    const metadata = await getMetadataFn(hostId.trim());
+    return { status: 200, body: { metadata } };
+  } catch {
+    return { status: 503, body: { error: 'Metadata storage unavailable' } };
+  }
+}
+
+const ALLOWED_METADATA_KEYS = new Set(['hostname', 'serviceName', 'environment', 'metadata']);
+
+export async function handleUpsertHostMetadata(hostId, body, session, {
+  upsertMetadataFn = upsertHostMetadata,
+  persistAuditFn = persistAuditEvent,
+  now = Date.now,
+} = {}) {
+  if (typeof hostId !== 'string' || !hostId.trim()) {
+    return { status: 400, body: { error: 'Invalid host ID' } };
+  }
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return { status: 400, body: { error: 'Metadata payload must be a JSON object' } };
+  }
+  for (const key of Object.keys(body)) {
+    if (!ALLOWED_METADATA_KEYS.has(key)) {
+      return { status: 400, body: { error: `Unknown metadata property: ${key}` } };
+    }
+  }
+
+  const normalizedHostId = hostId.trim();
+  const hostname = body.hostname === null || body.hostname === undefined ? null : String(body.hostname).trim() || null;
+  const serviceName = body.serviceName === null || body.serviceName === undefined ? null : String(body.serviceName).trim() || null;
+  const environment = body.environment === undefined ? 'production' : String(body.environment).trim();
+  if (!environment) {
+    return { status: 400, body: { error: 'environment must be a non-empty string' } };
+  }
+  if (body.metadata !== undefined && (body.metadata === null || typeof body.metadata !== 'object' || Array.isArray(body.metadata))) {
+    return { status: 400, body: { error: 'metadata must be a JSON object' } };
+  }
+
+  try {
+    const saved = await upsertMetadataFn({
+      hostId: normalizedHostId,
+      hostname,
+      serviceName,
+      environment,
+      metadata: body.metadata ?? {},
+    });
+    await persistAuditFn({
+      eventType: 'host.metadata_updated',
+      hostId: normalizedHostId,
+      actor: session.username,
+      summary: `Updated metadata for ${normalizedHostId}${serviceName ? ` (service: ${serviceName})` : ''}`,
+      details: { hostname, serviceName, environment },
+      createdAt: now(),
+    });
+    return { status: 200, body: { metadata: saved } };
+  } catch {
+    return { status: 503, body: { error: 'Metadata storage unavailable' } };
   }
 }

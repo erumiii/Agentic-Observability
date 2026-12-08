@@ -98,3 +98,69 @@ export async function getLatestMetricSamples(hostId, name, limit, client = db) {
   );
   return rows.map(mapMetricRow);
 }
+
+/**
+ * Direct raw-metrics window query for Hermes across all metric names for a host.
+ * Intentionally independent of any engineer's saved dashboard configuration.
+ */
+export async function queryAllHostMetricsWindow(hostId, from, to, limit = 1000, client = db) {
+  const { rows } = await client.query(
+    `SELECT id, host_id, metric_name, value, unit, timestamp
+     FROM metrics
+     WHERE host_id = $1 AND timestamp >= $2 AND timestamp < $3
+     ORDER BY timestamp ASC, id ASC
+     LIMIT $4`,
+    [hostId, new Date(from), new Date(to), limit],
+  );
+  return rows.map(mapMetricRow);
+}
+
+function mapHostMetadataRow(row) {
+  return {
+    hostId: row.host_id,
+    hostname: row.hostname ?? null,
+    serviceName: row.service_name ?? null,
+    environment: row.environment ?? 'production',
+    metadata: row.metadata ?? {},
+    updatedAt: row.updated_at instanceof Date ? row.updated_at.toISOString() : null,
+  };
+}
+
+export async function getHostMetadata(hostId, client = db) {
+  const { rows } = await client.query(
+    `SELECT host_id, hostname, service_name, environment, metadata, updated_at
+     FROM host_metadata
+     WHERE host_id = $1`,
+    [hostId],
+  );
+  if (rows.length === 0) {
+    return {
+      hostId,
+      hostname: hostId,
+      serviceName: null,
+      environment: 'production',
+      metadata: {},
+      updatedAt: null,
+    };
+  }
+  return mapHostMetadataRow(rows[0]);
+}
+
+export async function upsertHostMetadata(
+  { hostId, hostname = null, serviceName = null, environment = 'production', metadata = {} },
+  client = db,
+) {
+  const { rows } = await client.query(
+    `INSERT INTO host_metadata (host_id, hostname, service_name, environment, metadata, updated_at)
+     VALUES ($1, $2, $3, $4, $5::jsonb, NOW())
+     ON CONFLICT (host_id) DO UPDATE
+       SET hostname = EXCLUDED.hostname,
+           service_name = EXCLUDED.service_name,
+           environment = EXCLUDED.environment,
+           metadata = EXCLUDED.metadata,
+           updated_at = NOW()
+     RETURNING host_id, hostname, service_name, environment, metadata, updated_at`,
+    [hostId, hostname, serviceName, environment, JSON.stringify(metadata ?? {})],
+  );
+  return mapHostMetadataRow(rows[0]);
+}

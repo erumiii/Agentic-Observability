@@ -38,7 +38,9 @@ Implemented:
 - separate engineer session auth (`POST /auth/login`, `POST /auth/logout`, `GET /auth/session` with HMAC-signed `HttpOnly; SameSite=Strict` cookie `obs_session`)
 - read-only bounded engineer APIs (`GET /api/hosts`, `GET /api/metrics/catalog`, `GET /api/metrics/query`)
 - persisted dashboard view config (`GET /api/dashboard`, `PUT /api/dashboard`, `dashboards` table)
-- persisted alert transition evaluation (`missing_heartbeat`, `cpu_high`) and audit history (`GET /api/alerts`, `GET /api/audit`, `alerts` and `audit_events` tables)
+- host metadata store (`GET/PUT /api/hosts/<host-id>/metadata`, `host_metadata` table)
+- persisted alert transition evaluation (`missing_heartbeat`, `cpu_high`, `memory_high`, `disk_high`, `service_down`) with optional background evaluator (`startAlertEvaluator`) and audit history (`GET /api/alerts`, `GET /api/audit`, `alerts` and `audit_events` tables)
+- Hermes raw-metrics context builder (`hermes-context.js`), whitelist-enforced incident analyzer (`hermes.js`, `hermes-service.js`), and engineer APIs (`POST /api/alerts/:id/analyze`, `GET /api/hermes/analyses`, `hermes_analyses` table)
 - schema migration runner (`npm run migrate` / `apps/backend/src/migrate.js`)
 - static asset serving for the self-hosted web UI (`GET /`, `/styles.css`, `/client.js`, `/chart.js`, `/escape.js`, `/favicon.ico`)
 
@@ -98,14 +100,14 @@ Implemented:
 - **Sprint 1:** Done (PostgreSQL metrics storage).
 - **Sprint 2:** Done (Linux collector + authenticated ingest).
 - **Sprint 3:** Done (engineer auth boundary, read-only APIs, persisted dashboard config, running web UI, persisted alerts/audit, operating guide, and E2E browser verification).
-- **Sprint 4 (Next):** Hermes context and alerting improvements (see `docs/phase-2/sprints.md`).
+- **Sprint 4:** Done (multi-rule threshold detection, background evaluator, Hermes raw-metrics context builder, host metadata, persisted diagnoses/recommendations, and dashboard UI integration).
+- **Sprint 5 (Next):** Approval workflow over one chat channel (see `docs/phase-2/sprints.md`).
 
 ## 7) Known gaps / next work
 Remaining Phase 2 work:
-1. Create `docs/phase-2/sprint-4-tasks.md` and upgrade Hermes context (recent metric window, alert history, host metadata, prior remediation results) + alerting improvements.
-2. Sprint 5: Approval workflow over one chat channel (human approval gate).
-3. Sprint 6: Safe whitelist-only remediation executor + execution audit trail.
-4. Sprint 7: End-to-end incident flow demo.
+1. Create `docs/phase-2/sprint-5-tasks.md` and implement the chat-channel approval workflow (no remediation runs before human approval).
+2. Sprint 6: Safe whitelist-only remediation executor + execution audit trail.
+3. Sprint 7: End-to-end incident flow demo.
 
 ## 8) Relevant test commands
 - `npm test` (unit + UI tests; PG integration tests skip without `TEST_DATABASE_URL`)

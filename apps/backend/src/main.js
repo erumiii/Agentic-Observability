@@ -1,8 +1,10 @@
 import { createMetricsServer } from './server.js';
+import { startAlertEvaluator } from './alert-service.js';
 
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', '::1', 'localhost']);
 const listenHost = process.env.LISTEN_HOST ?? '127.0.0.1';
 const port = Number(process.env.PORT ?? 8080);
+const evalIntervalMs = Number(process.env.ALERT_EVAL_INTERVAL_MS ?? 15000);
 
 if (!LOOPBACK_HOSTS.has(listenHost)) {
   console.warn(
@@ -17,6 +19,19 @@ const server = createMetricsServer({
   sessionSecret: process.env.DASHBOARD_SESSION_SECRET,
   secureCookie: process.env.DASHBOARD_SECURE_COOKIE === 'true',
 });
+
+let evaluator = null;
+if (Number.isFinite(evalIntervalMs) && evalIntervalMs > 0) {
+  evaluator = startAlertEvaluator({ intervalMs: evalIntervalMs });
+}
+
+const shutdown = () => {
+  evaluator?.stop();
+  server.close();
+};
+process.on('SIGTERM', shutdown);
+process.on('SIGINT', shutdown);
+server.on('close', () => evaluator?.stop());
 
 server.listen(port, listenHost, () => {
   console.log(`Metrics ingest listening on ${server.address().address}:${server.address().port}`);

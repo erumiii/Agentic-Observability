@@ -3,7 +3,13 @@ import { detectAlerts } from './detection.js';
 import { getLatestMetricSamples, listHosts, queryMetrics } from './storage.js';
 import { persistAuditEvent } from './audit-log.js';
 
-const EVALUATED_ALERT_TYPES = ['missing_heartbeat', 'cpu_high'];
+export const EVALUATED_ALERT_TYPES = [
+  'missing_heartbeat',
+  'cpu_high',
+  'memory_high',
+  'disk_high',
+  'service_down',
+];
 
 function mapAlertRow(row) {
   return {
@@ -19,29 +25,69 @@ function mapAlertRow(row) {
 }
 
 function summarizeAlert(alertType, hostId, opened) {
-  if (alertType === 'missing_heartbeat') {
-    return opened
-      ? `Heartbeat missing for host ${hostId}`
-      : `Heartbeat recovered for host ${hostId}`;
-  }
-  if (alertType === 'cpu_high') {
-    return opened
-      ? `Sustained high CPU utilization detected on ${hostId}`
-      : `CPU utilization recovered on ${hostId}`;
-  }
+  const labels = {
+    missing_heartbeat: ['Heartbeat missing for host', 'Heartbeat recovered for host'],
+    cpu_high: ['Sustained high CPU utilization detected on', 'CPU utilization recovered on'],
+    memory_high: ['Sustained high memory utilization detected on', 'Memory utilization recovered on'],
+    disk_high: ['High disk utilization detected on', 'Disk utilization recovered on'],
+    service_down: ['Monitored systemd service inactive on', 'Monitored systemd service recovered on'],
+  };
+  const pair = labels[alertType];
+  if (pair) return `${opened ? pair[0] : pair[1]} ${hostId}`;
   return opened ? `Alert ${alertType} opened on ${hostId}` : `Alert ${alertType} resolved on ${hostId}`;
 }
 
+function buildAlertDetails(alertType, metricsMap) {
+  if (alertType === 'missing_heartbeat') return { windowMs: 30000 };
+  if (alertType === 'cpu_high') {
+    return { samples: metricsMap.cpu.map((s) => ({ value: s.value, timestamp: s.timestamp })) };
+  }
+  if (alertType === 'memory_high') {
+    return {
+      samples: (metricsMap.memUtil.length >= 3 ? metricsMap.memUtil : metricsMap.memUsed)
+        .map((s) => ({ value: s.value, unit: s.unit, timestamp: s.timestamp })),
+    };
+  }
+  if (alertType === 'disk_high') {
+    return {
+      used: metricsMap.diskUsed[0]?.value ?? null,
+      total: metricsMap.diskTotal[0]?.value ?? null,
+    };
+  }
+  if (alertType === 'service_down') {
+    return { active: metricsMap.service[0]?.value ?? 0 };
+  }
+  return {};
+}
+
 /**
- * Evaluate CPU and heartbeat rules for one host and persist open/resolve transitions
+ * Evaluate threshold and heartbeat rules for one host and persist open/resolve transitions
  * without duplicating already-open alerts or audit events.
  */
 export async function evaluateHostAlerts(hostId, now = Date.now(), client = db) {
   const heartbeats = await queryMetrics(hostId, 'host.heartbeat', now - 30000, now + 1, client);
-  const latestCpu = await getLatestMetricSamples(hostId, 'cpu.utilization', 3, client);
-  const activeAlerts = detectAlerts([...heartbeats, ...latestCpu], now);
+  const cpu = await getLatestMetricSamples(hostId, 'cpu.utilization', 3, client);
+  const memUtil = await getLatestMetricSamples(hostId, 'memory.utilization', 3, client);
+  const memUsed = await getLatestMetricSamples(hostId, 'memory.used', 3, client);
+  const memTotal = await getLatestMetricSamples(hostId, 'memory.total', 3, client);
+  const diskUsed = await getLatestMetricSamples(hostId, 'disk.used', 1, client);
+  const diskTotal = await getLatestMetricSamples(hostId, 'disk.total', 1, client);
+  const service = await getLatestMetricSamples(hostId, 'service.active', 1, client);
+
+  const samples = [
+    ...heartbeats,
+    ...cpu,
+    ...memUtil,
+    ...memUsed,
+    ...memTotal,
+    ...diskUsed,
+    ...diskTotal,
+    ...service,
+  ];
+  const activeAlerts = detectAlerts(samples, now);
   const activeTypes = new Set(activeAlerts.map((alert) => alert.type));
   const evalDate = new Date(now);
+  const metricsMap = { cpu, memUtil, memUsed, diskUsed, diskTotal, service };
 
   for (const alertType of EVALUATED_ALERT_TYPES) {
     const isActive = activeTypes.has(alertType);
@@ -56,10 +102,7 @@ export async function evaluateHostAlerts(hostId, now = Date.now(), client = db) 
     const openRow = openRows[0];
 
     if (isActive && !openRow) {
-      const details =
-        alertType === 'cpu_high'
-          ? { samples: latestCpu.map((sample) => ({ value: sample.value, timestamp: sample.timestamp })) }
-          : { windowMs: 30000 };
+      const details = buildAlertDetails(alertType, metricsMap);
       const { rows: inserted } = await client.query(
         `INSERT INTO alerts (host_id, alert_type, status, opened_at, last_evaluated_at, details)
          VALUES ($1, $2, 'open', $3, $3, $4::jsonb)
@@ -111,6 +154,16 @@ export async function evaluateAllHostAlerts(now = Date.now(), client = db) {
   }
 }
 
+export async function getAlertById(alertId, client = db) {
+  const { rows } = await client.query(
+    `SELECT id, host_id, alert_type, status, opened_at, resolved_at, last_evaluated_at, details
+     FROM alerts
+     WHERE id = $1`,
+    [alertId],
+  );
+  return rows.length > 0 ? mapAlertRow(rows[0]) : null;
+}
+
 export async function queryAlerts({ hostId, status = 'all', limit = 50 } = {}, client = db) {
   const conditions = [];
   const params = [];
@@ -133,4 +186,35 @@ export async function queryAlerts({ hostId, status = 'all', limit = 50 } = {}, c
                LIMIT $${params.length}`;
   const { rows } = await client.query(sql, params);
   return rows.map(mapAlertRow);
+}
+
+/**
+ * Periodically run alert evaluation in the background so stale heartbeats
+ * and threshold breaches are persisted even without an open UI tab.
+ */
+export function startAlertEvaluator({
+  intervalMs = 15000,
+  evaluate = evaluateAllHostAlerts,
+  now = Date.now,
+  onError = (err) => console.error('[alert-evaluator] Evaluation failed:', err?.message ?? err),
+} = {}) {
+  let running = false;
+  const tick = async () => {
+    if (running) return;
+    running = true;
+    try {
+      await evaluate(now());
+    } catch (error) {
+      onError(error);
+    } finally {
+      running = false;
+    }
+  };
+  const timer = setInterval(tick, intervalMs);
+  timer.unref?.();
+  return {
+    stop() {
+      clearInterval(timer);
+    },
+  };
 }
