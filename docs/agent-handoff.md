@@ -87,14 +87,14 @@ Implemented:
 - `README.md` (Sprint 3 operating guide, migrations, credentials, TLS reverse proxy requirement)
 
 ## 4) What is already verified
-- `TEST_DATABASE_URL=<postgres url> npm test`: 37/37 tests pass (0 failures, 0 skipped), covering auth boundaries, bounded read-only APIs, dashboard config persistence, alert/audit lifecycle persistence, collector metrics, and UI XSS/chart rendering.
-- Live E2E verification in Chrome against PostgreSQL 16 + `node apps/backend/src/main.js` + Linux collector in `node:22-slim`:
-  - unauthenticated login screen -> authenticated dashboard -> host/metric discovery -> SVG charts -> saved dashboard surviving backend restart -> `cpu_high` alert open/resolved transition & `audit_events` persistence.
+- `TEST_DATABASE_URL=<postgres url> npm test`: all unit, UI, PostgreSQL integration, and repeatable E2E incident flow tests (`tests/e2e/incident-flow.test.js`) pass with 0 failures and 0 skipped.
+- Live E2E verification in Chrome against PostgreSQL 16 + `node apps/backend/src/main.js` + `vm-demo` incident loop:
+  - unauthenticated login screen -> authenticated dashboard -> saved SVG chart panels (`cpu.utilization` spike 98% -> recovery 28%) -> `cpu_high` opened/resolved -> Hermes diagnosis (`restart_service`) -> Telegram `/approve` -> whitelisted remediation `succeeded` -> complete `audit_events` sequence.
 
 ## 5) Important behavior and constraints
 - The collector is **not** an AI agent.
 - Hermes is **not** running inside every server.
-- Alert evaluation runs on-demand when `GET /api/alerts` (or `evaluateAllHostAlerts`) is called; there is no background scheduler yet.
+- Alert evaluation runs both periodically via `startAlertEvaluator` (in `main.js`, configurable with `ALERT_EVAL_INTERVAL_MS`) and on-demand when `GET /api/alerts` is called.
 - Do **not** expose `METRICS_TOKEN` to browser code or allow it on `/api/*` engineer routes.
 - Keep `LISTEN_HOST=127.0.0.1` locally; place behind a TLS reverse proxy and set `DASHBOARD_SECURE_COOKIE=true` before remote access.
 
@@ -105,11 +105,10 @@ Implemented:
 - **Sprint 4:** Done (multi-rule threshold detection, background evaluator, Hermes raw-metrics context builder, host metadata, persisted diagnoses/recommendations, and dashboard UI integration).
 - **Sprint 5:** Done (persisted approval queue, `canExecuteRemediation` execution gate, Telegram channel integration + secret-authenticated webhook, and Approval Queue UI).
 - **Sprint 6:** Done (whitelist-only `execFile` remediation executor, approval-gated execution queue, failure/stdout/stderr capture, audit events, and Remediation Executions UI).
-- **Sprint 7 (Next):** End-to-end incident flow demo (see `docs/phase-2/sprints.md`).
+- **Sprint 7:** Done (repeatable E2E incident flow test `tests/e2e/incident-flow.test.js`, full Chrome dashboard walkthrough, and Phase 2 completion).
 
 ## 7) Known gaps / next work
-Remaining Phase 2 work:
-1. Sprint 7: End-to-end incident flow test/demo from metric spike through alert, Hermes analysis, approval, whitelisted remediation, audit trail, and dashboard visibility.
+All Phase 2 exit criteria in `docs/phase-2/roadmap.md` are met. Future Phase 3 work (multi-host, richer dashboarding, logs/traces, or broader automation) should start from a fresh Phase 3 roadmap/decision record.
 
 ## 8) Relevant test commands
 - `npm test` (unit + UI tests; PG integration tests skip without `TEST_DATABASE_URL`)

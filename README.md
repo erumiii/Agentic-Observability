@@ -66,11 +66,11 @@ Run unit and UI tests:
 npm test
 ```
 
-Run the full suite including isolated PostgreSQL integration tests (each test creates and drops its own randomly named schema):
+Run the full suite including isolated PostgreSQL integration tests and the repeatable end-to-end incident flow (`tests/e2e/incident-flow.test.js`, covering metric spike -> alert -> Hermes analysis -> Telegram approval -> whitelisted remediation -> recovery -> audit trail):
 
 ```powershell
 $env:TEST_DATABASE_URL="postgres://postgres:postgres@127.0.0.1:5432/postgres"
 npm test
 ```
 
-The end-to-end incident execution demo on a live Linux VM (Sprint 7) remains the final verification milestone.
+All Phase 2 milestones (Sprints 1–7) are complete: single-VM metrics collection, PostgreSQL persistence, secured self-hosted dashboard without Grafana, Hermes context-aware diagnosis, Telegram approval gate, whitelist-only remediation execution, and end-to-end incident verification.
