@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Observability Platform + Hermes</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <section id="login-view" class="login-shell" hidden>
+    <div class="login-card">
+      <h1>Observability Platform</h1>
+      <p class="subtitle">Engineer access boundary — sign in with your dashboard credentials.</p>
+      <form id="login-form">
+        <label for="login-username">Username</label>
+        <input id="login-username" name="username" type="text" autocomplete="username" value="engineer" required>
+
+        <label for="login-password">Password</label>
+        <input id="login-password" name="password" type="password" autocomplete="current-password" required>
+
+        <div id="login-error" class="status-banner error" role="alert" hidden></div>
+        <button id="login-submit" type="submit" class="btn btn-primary">Sign In</button>
+      </form>
+    </div>
+  </section>
+
+  <div id="app-view" class="app-shell" hidden>
+    <header class="topbar">
+      <div>
+        <h1>Observability Platform + Hermes</h1>
+        <p class="subtitle">Single-VM metrics, persisted alerts, and audit history</p>
+      </div>
+      <div class="topbar-actions">
+        <span id="session-user" class="user-pill"></span>
+        <label class="toggle-label">
+          <input id="auto-refresh-toggle" type="checkbox" checked>
+          Auto-refresh (5s)
+        </label>
+        <button id="refresh-btn" type="button" class="btn">Refresh</button>
+        <button id="logout-btn" type="button" class="btn">Sign Out</button>
+      </div>
+    </header>
+
+    <div id="global-status" class="status-banner" role="status" aria-live="polite" hidden></div>
+
+    <main class="layout">
+      <section class="card" aria-labelledby="hosts-heading">
+        <div class="section-header">
+          <h2 id="hosts-heading">Monitored Hosts</h2>
+        </div>
+        <div id="hosts-list" class="hosts-list"></div>
+      </section>
+
+      <section class="card" aria-labelledby="builder-heading">
+        <div class="section-header">
+          <h2 id="builder-heading">Dashboard View &amp; Metric Panels</h2>
+          <div class="builder-controls">
+            <label for="range-select">Range</label>
+            <select id="range-select">
+              <option value="900000">Last 15 minutes</option>
+              <option value="3600000">Last 1 hour</option>
+              <option value="21600000">Last 6 hours</option>
+              <option value="86400000">Last 24 hours</option>
+            </select>
+            <button id="save-view-btn" type="button" class="btn btn-primary">Save View</button>
+          </div>
+        </div>
+
+        <form id="add-panel-form" class="picker-bar">
+          <div class="field">
+            <label for="host-select">Host</label>
+            <select id="host-select"></select>
+          </div>
+          <div class="field">
+            <label for="metric-select">Discovered Metric</label>
+            <select id="metric-select"></select>
+          </div>
+          <button id="add-panel-btn" type="submit" class="btn">Add Panel</button>
+        </form>
+
+        <div id="panels-grid" class="panels-grid"></div>
+      </section>
+
+      <div class="split-grid">
+        <section class="card" aria-labelledby="alerts-heading">
+          <div class="section-header">
+            <h2 id="alerts-heading">Persisted Alerts</h2>
+          </div>
+          <div id="alerts-list" class="record-list"></div>
+        </section>
+
+        <section class="card" aria-labelledby="audit-heading">
+          <div class="section-header">
+            <h2 id="audit-heading">Audit History</h2>
+          </div>
+          <div id="audit-list" class="record-list"></div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <script type="module" src="/client.js"></script>
+</body>
+</html>

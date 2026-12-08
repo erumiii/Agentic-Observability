@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "check": "node --test",
+    "migrate": "node apps/backend/src/migrate.js",
     "test": "node --test"
   },
   "dependencies": {

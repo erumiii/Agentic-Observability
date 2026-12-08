@@ -5,10 +5,70 @@ MVP: single Linux VM, metrics only, approval-gated Hermes remediation.
 See `docs/decisions/` for the product and architecture decisions.
 See `docs/superpowers/plans/2026-12-08-observability-platform-mvp.md` for the implementation plan.
 
-## Sprint 1 metrics storage
+## Operating Guide (Sprint 3)
 
-Set `DATABASE_URL` to a PostgreSQL connection string, then apply `apps/backend/sql/schema.sql` to that database (for example, `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f apps/backend/sql/schema.sql`). The application uses the `pg` pool in `apps/backend/src/database.js`; `ingestMetric` persists samples and `queryMetrics(hostId, name, from, to)` returns samples for the half-open Unix-millisecond range `[from, to)`.
+### 1. Database & Schema Migrations
 
-Run `npm test` for the unit tests. To include the real PostgreSQL schema, restart-boundary and filtered-query integration test, set `TEST_DATABASE_URL` to a disposable PostgreSQL database and run `npm test` again. The test creates and drops its own randomly named schema; the database user must have `CREATE` permission.
+Set `DATABASE_URL` to a PostgreSQL connection string and apply all schemas and migrations (base `metrics` table plus Sprint 3 `dashboards`, `alerts`, and `audit_events` tables):
 
-Sprint 2 adds an authenticated HTTP ingest listener (`node apps/backend/src/main.js`) and a real Linux collector (`node apps/collector/src/main.js`); see `apps/collector/README.md` for setup. The dashboard, approval and remediation components remain scaffolds; there is still no real incident execution.
+```powershell
+$env:DATABASE_URL="postgres://postgres:postgres@127.0.0.1:5432/postgres"
+npm run migrate
+```
+
+### 2. Credentials & Network Security
+
+The collector and the engineer dashboard use **separate credentials**:
+
+- `METRICS_TOKEN`: Bearer token used only by the Linux collector (`POST /metrics/ingest`) and host health checks (`GET /hosts/<host-id>/health`). Never expose this token to browser code or browser storage.
+- `DASHBOARD_PASSWORD` (required for engineer login) and `DASHBOARD_USERNAME` (optional, defaults to `engineer`): Server-side credentials for the dashboard UI (`POST /auth/login`). Sessions use an `HttpOnly; SameSite=Strict` HMAC-signed cookie (`obs_session`).
+- `DASHBOARD_SESSION_SECRET` (optional): Custom HMAC signing secret for session cookies.
+- `LISTEN_HOST` (optional, defaults to `127.0.0.1`) and `PORT` (optional, defaults to `8080`).
+
+> **Security requirement:** Keep `LISTEN_HOST=127.0.0.1` for local use. Before exposing the dashboard remotely, place it behind a **TLS reverse proxy** (HTTPS) and set `DASHBOARD_SECURE_COOKIE=true`.
+
+### 3. Local Startup
+
+Start the backend (which serves the ingest listener, engineer APIs, and the self-hosted web UI):
+
+```powershell
+$env:DATABASE_URL="postgres://postgres:postgres@127.0.0.1:5432/postgres"
+$env:METRICS_TOKEN="collector-ingest-token"
+$env:DASHBOARD_PASSWORD="change-me-engineer-password"
+$env:DASHBOARD_USERNAME="engineer"
+node apps/backend/src/main.js
+```
+
+Start the Linux collector on the monitored Linux VM (see `apps/collector/README.md` for systemd setup):
+
+```bash
+BACKEND_URL=http://127.0.0.1:8080 METRICS_TOKEN=collector-ingest-token node apps/collector/src/main.js
+```
+
+### 4. Browser Access
+
+Open `http://127.0.0.1:8080/` in a browser and sign in with `DASHBOARD_USERNAME` and `DASHBOARD_PASSWORD`.
+
+From the dashboard you can:
+- Inspect monitored hosts and `healthy` / `stale` heartbeat status
+- Discover collected metrics per host from PostgreSQL without hardcoded metric names
+- Add, remove, and reorder metric time-series panels and adjust the time range
+- Save the dashboard view (`PUT /api/dashboard`) so it persists across backend restarts
+- View persisted open/resolved alerts (`missing_heartbeat`, `cpu_high`) and audit history
+
+### 5. Running Tests
+
+Run unit and UI tests:
+
+```powershell
+npm test
+```
+
+Run the full suite including isolated PostgreSQL integration tests (each test creates and drops its own randomly named schema):
+
+```powershell
+$env:TEST_DATABASE_URL="postgres://postgres:postgres@127.0.0.1:5432/postgres"
+npm test
+```
+
+The approval execution and remediation channel remain deferred to later sprints; no approval or remediation events are fabricated.

@@ -1,5 +1,16 @@
 import { db } from './database.js';
 
+function mapMetricRow(row) {
+  return {
+    id: String(row.id),
+    hostId: row.host_id,
+    name: row.metric_name,
+    value: row.value,
+    unit: row.unit,
+    timestamp: row.timestamp instanceof Date ? row.timestamp.getTime() : Number(row.timestamp),
+  };
+}
+
 export async function ingestMetric({ hostId, name, value, unit, timestamp }, client = db) {
   const { rows } = await client.query(
     'INSERT INTO metrics (host_id, metric_name, value, unit, timestamp) VALUES ($1, $2, $3, $4, $5) RETURNING id',
@@ -13,5 +24,77 @@ export async function queryMetrics(hostId, name, from, to, client = db) {
     'SELECT id, host_id, metric_name, value, unit, timestamp FROM metrics WHERE host_id = $1 AND metric_name = $2 AND timestamp >= $3 AND timestamp < $4 ORDER BY timestamp ASC',
     [hostId, name, new Date(from), new Date(to)],
   );
-  return rows.map((row) => ({ id: String(row.id), hostId: row.host_id, name: row.metric_name, value: row.value, unit: row.unit, timestamp: row.timestamp.getTime() }));
+  return rows.map(mapMetricRow);
+}
+
+export async function listHosts({ limit = 100 } = {}, client = db) {
+  const { rows } = await client.query(
+    `SELECT
+       host_id,
+       MAX(timestamp) FILTER (WHERE metric_name = 'host.heartbeat') AS last_heartbeat,
+       MAX(timestamp) AS last_sample_at
+     FROM metrics
+     GROUP BY host_id
+     ORDER BY host_id ASC
+     LIMIT $1`,
+    [limit],
+  );
+  return rows.map((row) => ({
+    hostId: row.host_id,
+    lastHeartbeat: row.last_heartbeat ? row.last_heartbeat.getTime() : null,
+    lastSampleAt: row.last_sample_at ? row.last_sample_at.getTime() : null,
+  }));
+}
+
+export async function listMetricCatalog({ hostId, limit = 200 } = {}, client = db) {
+  const hasHost = typeof hostId === 'string' && hostId.trim().length > 0;
+  const sql = hasHost
+    ? `SELECT DISTINCT host_id, metric_name, unit
+       FROM metrics
+       WHERE host_id = $1
+       ORDER BY host_id ASC, metric_name ASC, unit ASC
+       LIMIT $2`
+    : `SELECT DISTINCT host_id, metric_name, unit
+       FROM metrics
+       ORDER BY host_id ASC, metric_name ASC, unit ASC
+       LIMIT $1`;
+  const params = hasHost ? [hostId.trim(), limit] : [limit];
+  const { rows } = await client.query(sql, params);
+  return rows.map((row) => ({
+    hostId: row.host_id,
+    name: row.metric_name,
+    unit: row.unit,
+  }));
+}
+
+export async function metricExists(hostId, name, client = db) {
+  const { rows } = await client.query(
+    'SELECT 1 FROM metrics WHERE host_id = $1 AND metric_name = $2 LIMIT 1',
+    [hostId, name],
+  );
+  return rows.length > 0;
+}
+
+export async function queryMetricsBounded({ hostId, name, from, to, limit }, client = db) {
+  const { rows } = await client.query(
+    `SELECT id, host_id, metric_name, value, unit, timestamp
+     FROM metrics
+     WHERE host_id = $1 AND metric_name = $2 AND timestamp >= $3 AND timestamp < $4
+     ORDER BY timestamp ASC, id ASC
+     LIMIT $5`,
+    [hostId, name, new Date(from), new Date(to), limit],
+  );
+  return rows.map(mapMetricRow);
+}
+
+export async function getLatestMetricSamples(hostId, name, limit, client = db) {
+  const { rows } = await client.query(
+    `SELECT id, host_id, metric_name, value, unit, timestamp
+     FROM metrics
+     WHERE host_id = $1 AND metric_name = $2
+     ORDER BY timestamp DESC, id DESC
+     LIMIT $3`,
+    [hostId, name, limit],
+  );
+  return rows.map(mapMetricRow);
 }

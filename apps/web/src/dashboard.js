@@ -1,3 +1,11 @@
+import { escapeHtml } from './escape.js';
+
 export function renderDashboard({ hosts = [], alerts = [] } = {}) {
-  return `<main><section>${hosts.map((host) => `<article>${host}</article>`).join('')}</section><aside>${alerts.map((alert) => `<div>${alert.type}</div>`).join('')}</aside></main>`;
+  const hostsHtml = hosts
+    .map((host) => `<article>${escapeHtml(typeof host === 'string' ? host : host.hostId)}</article>`)
+    .join('');
+  const alertsHtml = alerts
+    .map((alert) => `<div>${escapeHtml(alert.type ?? alert.alertType)}</div>`)
+    .join('');
+  return `<main><section>${hostsHtml}</section><aside>${alertsHtml}</aside></main>`;
 }

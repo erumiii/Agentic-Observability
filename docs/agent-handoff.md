@@ -24,51 +24,53 @@ These are the current project constraints and should be treated as baseline unle
 - **Hermes role:** central AI service in the platform backend
 - **Human approval:** required before remediation actions
 - **Engineer access:** dashboard must not share the collector ingest token
-- **Storage:** PostgreSQL is the system of record for metrics
+- **Storage:** PostgreSQL is the system of record for metrics, saved dashboard config, alerts, and audit events
 - **Collector transport:** authenticated HTTP ingest to backend
 - **No Grafana dependency:** the platform owns the dashboard experience
 
 ## 3) Current repository state
-The repo now contains a real codebase with working backend and collector pieces.
+The repo contains a working backend, Linux collector, secured dashboard UI, and PostgreSQL persistence for Sprint 1–3.
 
 ### Backend
 Implemented:
-- authenticated metrics ingest listener
-- PostgreSQL-backed metric storage and queries
-- detection helper with stale-heartbeat logic
-- health endpoint for a host based on stored heartbeat data
+- authenticated metrics ingest listener (`POST /metrics/ingest`, `METRICS_TOKEN`)
+- host health endpoint (`GET /hosts/<host-id>/health`, `METRICS_TOKEN`)
+- separate engineer session auth (`POST /auth/login`, `POST /auth/logout`, `GET /auth/session` with HMAC-signed `HttpOnly; SameSite=Strict` cookie `obs_session`)
+- read-only bounded engineer APIs (`GET /api/hosts`, `GET /api/metrics/catalog`, `GET /api/metrics/query`)
+- persisted dashboard view config (`GET /api/dashboard`, `PUT /api/dashboard`, `dashboards` table)
+- persisted alert transition evaluation (`missing_heartbeat`, `cpu_high`) and audit history (`GET /api/alerts`, `GET /api/audit`, `alerts` and `audit_events` tables)
+- schema migration runner (`npm run migrate` / `apps/backend/src/migrate.js`)
+- static asset serving for the self-hosted web UI (`GET /`, `/styles.css`, `/client.js`, `/chart.js`, `/escape.js`, `/favicon.ico`)
 
 Important files:
 - `apps/backend/src/server.js`
 - `apps/backend/src/main.js`
+- `apps/backend/src/auth.js`
+- `apps/backend/src/storage.js`
+- `apps/backend/src/dashboard-api.js`
+- `apps/backend/src/dashboard-store.js`
+- `apps/backend/src/alert-service.js`
+- `apps/backend/src/audit-log.js`
 - `apps/backend/src/detection.js`
 - `apps/backend/src/metrics-route.js`
-- `apps/backend/src/storage.js`
+- `apps/backend/src/migrate.js`
 - `apps/backend/sql/schema.sql`
-- `apps/backend/test/http-ingest.test.js`
-- `apps/backend/test/detection.test.js`
-- `apps/backend/test/host-health.test.js`
+- `apps/backend/sql/migrations/002_sprint3.sql`
+
+### Web UI
+Implemented:
+- self-hosted dashboard under `apps/web/src/` (`index.html`, `styles.css`, `client.js`, `chart.js`, `escape.js`)
+- engineer login view, host status cards, metric catalog discovery, add/remove/reorder metric panels, SVG time-series charts, persisted view saving, persisted alerts, and audit history
+- XSS-safe HTML escaping for untrusted host/metric/alert text and CSP headers
 
 ### Collector
 Implemented:
-- Linux host metrics sampling
-- heartbeat metric
-- optional systemd service health sampling
-- periodic batch sending to backend ingest
-- systemd unit file
-- Linux install/run docs
-
-Important files:
-- `apps/collector/src/linux-metrics.js`
-- `apps/collector/src/collector.js`
-- `apps/collector/src/main.js`
-- `apps/collector/observability-collector.service`
-- `apps/collector/README.md`
-- `apps/collector/test/linux-metrics.test.js`
-- `apps/collector/test/collector-transport.test.js`
+- Linux host metrics sampling (`apps/collector/src/linux-metrics.js`)
+- heartbeat metric + optional systemd service health sampling
+- periodic batch sending to backend ingest (`apps/collector/src/collector.js`, `apps/collector/src/main.js`)
+- systemd unit file (`apps/collector/observability-collector.service`) and `apps/collector/README.md`
 
 ### Documentation / decisions
-Implemented decision and architecture records:
 - `docs/decisions/README.md`
 - `docs/decisions/2026-12-08-observability-platform-decisions.md`
 - `docs/decisions/2026-12-08-observability-platform-architecture.md`
@@ -78,108 +80,34 @@ Implemented decision and architecture records:
 - `docs/phase-2/sprint-2-tasks.md`
 - `docs/phase-2/sprint-3-tasks.md`
 - `docs/superpowers/plans/2026-12-08-observability-platform-mvp.md`
-
-### README
-`README.md` now points to the implementation plan and explains Sprint 1/2 status at a high level.
+- `README.md` (Sprint 3 operating guide, migrations, credentials, TLS reverse proxy requirement)
 
 ## 4) What is already verified
-Last verified after the latest code change:
-- `npm test` passed
-- PostgreSQL integration test passed
-- Linux collector ran inside a Linux container and produced 9 samples for a cycle
-- collector data was ingested by backend and visible in PostgreSQL
-- `/hosts/<host-id>/health` returned:
-  - `healthy` for a host with recent heartbeat
-  - `stale` for a host with no heartbeat
+- `TEST_DATABASE_URL=<postgres url> npm test`: 37/37 tests pass (0 failures, 0 skipped), covering auth boundaries, bounded read-only APIs, dashboard config persistence, alert/audit lifecycle persistence, collector metrics, and UI XSS/chart rendering.
+- Live E2E verification in Chrome against PostgreSQL 16 + `node apps/backend/src/main.js` + Linux collector in `node:22-slim`:
+  - unauthenticated login screen -> authenticated dashboard -> host/metric discovery -> SVG charts -> saved dashboard surviving backend restart -> `cpu_high` alert open/resolved transition & `audit_events` persistence.
 
 ## 5) Important behavior and constraints
-These are easy to miss.
-
 - The collector is **not** an AI agent.
 - Hermes is **not** running inside every server.
-- The current stale-heartbeat alert is **on-demand** via health query, not a background scheduler.
-- The collector uses the same bearer token only for ingest.
-- Do **not** expose the collector token to browser code.
-- The dashboard/access work for Sprint 3 still needs a separate engineer auth boundary.
-- `apps/backend/src/audit-log.js` is still in-memory only; audit persistence is not done yet.
-- The web UI under `apps/web/src/` is still only string renderers / scaffolds.
+- Alert evaluation runs on-demand when `GET /api/alerts` (or `evaluateAllHostAlerts`) is called; there is no background scheduler yet.
+- Do **not** expose `METRICS_TOKEN` to browser code or allow it on `/api/*` engineer routes.
+- Keep `LISTEN_HOST=127.0.0.1` locally; place behind a TLS reverse proxy and set `DASHBOARD_SECURE_COOKIE=true` before remote access.
 
 ## 6) Sprint status
-### Sprint 1
-Metrics storage is done.
-
-### Sprint 2
-Real Linux collector + authenticated ingest is done and pushed.
-
-Latest commit on `main`:
-- `0ee0316` — `feat: collect Linux host metrics with authenticated ingest`
-
-### Sprint 3
-Only the **breakdown document** has been prepared so far.
-
-Created:
-- `docs/phase-2/sprint-3-tasks.md`
-
-Sprint 3 scope is currently:
-1. read-only data APIs
-2. saved dashboard configuration
-3. running dashboard UI
-4. actual alert and audit views
-5. engineer access boundary
-6. end-to-end acceptance and operating guide
-
-The sequencing note in the document matters:
-- implement the engineer access boundary before exposing browser routes
-- do not publish dashboard APIs to unauthenticated clients
+- **Sprint 1:** Done (PostgreSQL metrics storage).
+- **Sprint 2:** Done (Linux collector + authenticated ingest).
+- **Sprint 3:** Done (engineer auth boundary, read-only APIs, persisted dashboard config, running web UI, persisted alerts/audit, operating guide, and E2E browser verification).
+- **Sprint 4 (Next):** Hermes context and alerting improvements (see `docs/phase-2/sprints.md`).
 
 ## 7) Known gaps / next work
-This is the real remaining work.
+Remaining Phase 2 work:
+1. Create `docs/phase-2/sprint-4-tasks.md` and upgrade Hermes context (recent metric window, alert history, host metadata, prior remediation results) + alerting improvements.
+2. Sprint 5: Approval workflow over one chat channel (human approval gate).
+3. Sprint 6: Safe whitelist-only remediation executor + execution audit trail.
+4. Sprint 7: End-to-end incident flow demo.
 
-### Immediate next step
-Start Sprint 3 implementation, likely in this order:
-1. engineer access boundary
-2. read-only data APIs
-3. saved dashboard configuration
-4. dashboard UI
-5. alert and audit persistence/views
-6. end-to-end browser verification
-
-### Missing product pieces
-- no dashboard authentication yet
-- no persisted dashboard configuration yet
-- no persisted audit log yet
-- no persistent alert history yet
-- no full browser UI yet
-- no remediation execution workflow yet
-- no approval channel integration yet
-
-## 8) Relevant test commands used so far
-Useful checks when continuing work:
-- `npm test`
-- `TEST_DATABASE_URL=<postgres url> npm test`
-- Linux container smoke for collector/backend ingestion
-
-Example of the Linux smoke pattern used successfully:
-- start backend with `METRICS_TOKEN` and `DATABASE_URL`
-- wait for backend readiness on `127.0.0.1:8080`
-- run collector for one cycle
-- verify metrics written to PostgreSQL
-- query `/hosts/<host-id>/health`
-
-## 9) Guidance for the next agent
-Do not restart from brainstorming; the product direction is already chosen.
-
-What to do first:
-- read `docs/phase-2/sprint-3-tasks.md`
-- inspect current backend and web scaffolds
-- implement the smallest secure access boundary for the engineer dashboard before exposing browser routes
-
-What not to do yet:
-- do not add multi-tenant support
-- do not add traces/logs
-- do not add automatic remediation
-- do not add Grafana-style query builders
-- do not expose collector credentials to the browser
-
-## 10) Summary in one line
-The platform already has a working Linux collector and authenticated metrics backend; the next phase is to build a secured, persisted dashboard and alert/audit experience for engineers.
+## 8) Relevant test commands
+- `npm test` (unit + UI tests; PG integration tests skip without `TEST_DATABASE_URL`)
+- `TEST_DATABASE_URL=<postgres url> npm test` (full suite including isolated schema-per-test PostgreSQL integration tests)
+- `DATABASE_URL=<postgres url> npm run migrate` (apply base schema + Sprint 3 migrations)
