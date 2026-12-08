@@ -25,6 +25,7 @@ The collector and the engineer dashboard use **separate credentials**:
 - `DASHBOARD_SESSION_SECRET` (optional): Custom HMAC signing secret for session cookies.
 - `LISTEN_HOST` (optional, defaults to `127.0.0.1`) and `PORT` (optional, defaults to `8080`).
 - `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `TELEGRAM_WEBHOOK_SECRET`, and `TELEGRAM_ALLOWED_USER_IDS` (optional, Sprint 5): Enable sending human approval requests to Telegram and receiving `/approve <id>` or `/reject <id>` webhook callbacks on `POST /webhooks/telegram`.
+- `ENABLE_REMEDIATION=true` (optional on collector, Sprint 6): Enables polling `GET /remediations/pending` and executing **only** approved whitelisted `systemctl` actions on the Linux VM.
 
 > **Security requirement:** Keep `LISTEN_HOST=127.0.0.1` for local use. Before exposing the dashboard remotely, place it behind a **TLS reverse proxy** (HTTPS) and set `DASHBOARD_SECURE_COOKIE=true`.
 
@@ -72,4 +73,4 @@ $env:TEST_DATABASE_URL="postgres://postgres:postgres@127.0.0.1:5432/postgres"
 npm test
 ```
 
-The safe remediation execution loop (Sprint 6) and end-to-end incident execution demo (Sprint 7) remain deferred; no remediation commands execute automatically.
+The end-to-end incident execution demo on a live Linux VM (Sprint 7) remains the final verification milestone.

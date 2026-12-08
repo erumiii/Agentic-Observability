@@ -18,6 +18,12 @@ import { evaluateAllHostAlerts, queryAlerts } from './alert-service.js';
 import { persistAuditEvent, queryAuditEvents } from './audit-log.js';
 import { analyzeAlertById, queryHermesAnalyses } from './hermes-service.js';
 import { decideApproval, queryApprovals, requestApprovalForAnalysis } from './approval-service.js';
+import {
+  claimPendingRemediations,
+  executeApprovedRemediation,
+  queryRemediations,
+  recordRemediationResult,
+} from './remediation-service.js';
 
 export const DEFAULT_HOSTS_LIMIT = 100;
 export const MAX_HOSTS_LIMIT = 500;
@@ -32,6 +38,8 @@ export const DEFAULT_HERMES_LIMIT = 50;
 export const MAX_HERMES_LIMIT = 200;
 export const DEFAULT_APPROVALS_LIMIT = 50;
 export const MAX_APPROVALS_LIMIT = 200;
+export const DEFAULT_REMEDIATIONS_LIMIT = 50;
+export const MAX_REMEDIATIONS_LIMIT = 200;
 
 function parseBoundedLimit(raw, defaultLimit, maxLimit, required = false) {
   if (raw === null || raw === undefined || raw === '') {
@@ -455,5 +463,105 @@ export async function handleTelegramWebhook(reqHeaders, body, {
     return { status: 200, body: { ok: true, approval: result.approval } };
   } catch {
     return { status: 503, body: { error: 'Approval storage unavailable' } };
+  }
+}
+
+const VALID_REMEDIATION_STATUSES = new Set(['all', 'queued', 'running', 'succeeded', 'failed']);
+
+export async function handleListRemediations(searchParams, {
+  queryRemediationsFn = queryRemediations,
+} = {}) {
+  const limitCheck = parseBoundedLimit(
+    searchParams.get('limit'),
+    DEFAULT_REMEDIATIONS_LIMIT,
+    MAX_REMEDIATIONS_LIMIT,
+  );
+  if (!limitCheck.ok) {
+    return { status: 400, body: { error: limitCheck.error } };
+  }
+  const status = searchParams.get('status') ?? 'all';
+  if (!VALID_REMEDIATION_STATUSES.has(status)) {
+    return { status: 400, body: { error: 'status must be all, queued, running, succeeded, or failed' } };
+  }
+  const rawHostId = searchParams.get('hostId');
+  const hostId = rawHostId !== null && rawHostId.trim() !== '' ? rawHostId.trim() : undefined;
+
+  try {
+    const executions = await queryRemediationsFn({ hostId, status, limit: limitCheck.value });
+    return { status: 200, body: { executions } };
+  } catch {
+    return { status: 503, body: { error: 'Remediation storage unavailable' } };
+  }
+}
+
+export async function handleExecuteApproval(approvalId, session, {
+  executeRemediationFn = executeApprovedRemediation,
+  now = Date.now,
+} = {}) {
+  if (!/^\d+$/.test(String(approvalId ?? ''))) {
+    return { status: 400, body: { error: 'Invalid approval id' } };
+  }
+
+  try {
+    const result = await executeRemediationFn(String(approvalId), {
+      triggeredBy: session.username,
+      now: now(),
+    });
+    if (!result.ok) {
+      return { status: result.status, body: { error: result.error } };
+    }
+    return { status: result.status, body: { execution: result.execution } };
+  } catch {
+    return { status: 503, body: { error: 'Remediation storage unavailable' } };
+  }
+}
+
+export async function handleClaimPendingRemediations(searchParams, {
+  claimRemediationsFn = claimPendingRemediations,
+  now = Date.now,
+} = {}) {
+  const hostId = searchParams.get('hostId')?.trim();
+  if (!hostId) {
+    return { status: 400, body: { error: 'hostId is required' } };
+  }
+  const limitCheck = parseBoundedLimit(searchParams.get('limit'), 10, 50);
+  if (!limitCheck.ok) {
+    return { status: 400, body: { error: limitCheck.error } };
+  }
+
+  try {
+    const executions = await claimRemediationsFn(hostId, { now: now(), limit: limitCheck.value });
+    return { status: 200, body: { executions } };
+  } catch {
+    return { status: 503, body: { error: 'Remediation storage unavailable' } };
+  }
+}
+
+export async function handleRecordRemediationResult(executionId, body, {
+  recordResultFn = recordRemediationResult,
+  now = Date.now,
+} = {}) {
+  if (!/^\d+$/.test(String(executionId ?? ''))) {
+    return { status: 400, body: { error: 'Invalid execution id' } };
+  }
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return { status: 400, body: { error: 'Result payload must be a JSON object' } };
+  }
+
+  try {
+    const result = await recordResultFn(String(executionId), {
+      status: body.status,
+      exitCode: body.exitCode ?? null,
+      stdout: body.stdout ?? '',
+      stderr: body.stderr ?? '',
+      errorMessage: body.errorMessage ?? null,
+      now: now(),
+    });
+    if (!result.ok) {
+      return { status: result.status, body: { error: result.error } };
+    }
+    return { status: result.status, body: { execution: result.execution } };
+  } catch {
+    return { status: 503, body: { error: 'Remediation storage unavailable' } };
   }
 }

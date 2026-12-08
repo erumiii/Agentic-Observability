@@ -42,6 +42,7 @@ Implemented:
 - persisted alert transition evaluation (`missing_heartbeat`, `cpu_high`, `memory_high`, `disk_high`, `service_down`) with optional background evaluator (`startAlertEvaluator`) and audit history (`GET /api/alerts`, `GET /api/audit`, `alerts` and `audit_events` tables)
 - Hermes raw-metrics context builder (`hermes-context.js`), whitelist-enforced incident analyzer (`hermes.js`, `hermes-service.js`), and engineer APIs (`POST /api/alerts/:id/analyze`, `GET /api/hermes/analyses`, `hermes_analyses` table)
 - persisted human approval workflow (`approval_requests` table, `approval.js`, `approval-service.js`, `telegram-channel.js`) with engineer APIs (`GET /api/approvals`, `POST /api/approvals`, `POST /api/approvals/:id/decision`) and authenticated Telegram webhook (`POST /webhooks/telegram`)
+- safe whitelist remediation executor (`remediation_executions` table, `remediation-service.js`, `apps/collector/src/remediation-executor.js`) with engineer APIs (`GET /api/remediations`, `POST /api/approvals/:id/execute`) and collector polling endpoints (`GET /remediations/pending`, `POST /remediations/:id/result`)
 - schema migration runner (`npm run migrate` / `apps/backend/src/migrate.js`)
 - static asset serving for the self-hosted web UI (`GET /`, `/styles.css`, `/client.js`, `/chart.js`, `/escape.js`, `/favicon.ico`)
 
@@ -103,12 +104,12 @@ Implemented:
 - **Sprint 3:** Done (engineer auth boundary, read-only APIs, persisted dashboard config, running web UI, persisted alerts/audit, operating guide, and E2E browser verification).
 - **Sprint 4:** Done (multi-rule threshold detection, background evaluator, Hermes raw-metrics context builder, host metadata, persisted diagnoses/recommendations, and dashboard UI integration).
 - **Sprint 5:** Done (persisted approval queue, `canExecuteRemediation` execution gate, Telegram channel integration + secret-authenticated webhook, and Approval Queue UI).
-- **Sprint 6 (Next):** Safe remediation executor (see `docs/phase-2/sprints.md`).
+- **Sprint 6:** Done (whitelist-only `execFile` remediation executor, approval-gated execution queue, failure/stdout/stderr capture, audit events, and Remediation Executions UI).
+- **Sprint 7 (Next):** End-to-end incident flow demo (see `docs/phase-2/sprints.md`).
 
 ## 7) Known gaps / next work
 Remaining Phase 2 work:
-1. Create `docs/phase-2/sprint-6-tasks.md` and implement the whitelist-only remediation executor gated by `canExecuteRemediation` + execution audit records.
-2. Sprint 7: End-to-end incident flow demo.
+1. Sprint 7: End-to-end incident flow test/demo from metric spike through alert, Hermes analysis, approval, whitelisted remediation, audit trail, and dashboard visibility.
 
 ## 8) Relevant test commands
 - `npm test` (unit + UI tests; PG integration tests skip without `TEST_DATABASE_URL`)

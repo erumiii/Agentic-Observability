@@ -27,8 +27,16 @@ import { persistAuditEvent, queryAuditEvents } from './audit-log.js';
 import { analyzeAlertById, queryHermesAnalyses } from './hermes-service.js';
 import { decideApproval, queryApprovals, requestApprovalForAnalysis } from './approval-service.js';
 import {
+  claimPendingRemediations,
+  executeApprovedRemediation,
+  queryRemediations,
+  recordRemediationResult,
+} from './remediation-service.js';
+import {
   handleAnalyzeAlert,
+  handleClaimPendingRemediations,
   handleDecideApproval,
+  handleExecuteApproval,
   handleGetDashboard,
   handleGetHostMetadata,
   handleListAlerts,
@@ -37,7 +45,9 @@ import {
   handleListHermesAnalyses,
   handleListHosts,
   handleListMetricCatalog,
+  handleListRemediations,
   handleQuerySeries,
+  handleRecordRemediationResult,
   handleRequestApproval,
   handleSaveDashboard,
   handleTelegramWebhook,
@@ -96,6 +106,10 @@ export function createMetricsServer({
   requestApprovalFn = requestApprovalForAnalysis,
   decideApprovalFn = decideApproval,
   queryApprovalsFn = queryApprovals,
+  executeRemediationFn = executeApprovedRemediation,
+  queryRemediationsFn = queryRemediations,
+  claimRemediationsFn = claimPendingRemediations,
+  recordResultFn = recordRemediationResult,
   telegramChannel = null,
   webDir = DEFAULT_WEB_DIR,
 }) {
@@ -144,9 +158,18 @@ export function createMetricsServer({
       return;
     }
 
-    // 2) Collector / bearer-token authenticated routes (unchanged Sprint 2 contract)
+    // 2) Collector / bearer-token authenticated routes
     const health = req.method === 'GET' && /^\/hosts\/([^/]+)\/health$/.exec(pathname);
-    if (health || (req.method === 'POST' && pathname === '/metrics/ingest')) {
+    const pendingRemediations = req.method === 'GET' && pathname === '/remediations/pending';
+    const remediationResultMatch =
+      req.method === 'POST' && /^\/remediations\/([^/]+)\/result$/.exec(pathname);
+
+    if (
+      health ||
+      pendingRemediations ||
+      remediationResultMatch ||
+      (req.method === 'POST' && pathname === '/metrics/ingest')
+    ) {
       const supplied = Buffer.from(req.headers.authorization ?? '');
       const expected = Buffer.from(`Bearer ${token}`);
       if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) {
@@ -164,6 +187,28 @@ export function createMetricsServer({
             error instanceof URIError ? 400 : 503,
             { error: error instanceof URIError ? 'Invalid host ID' : 'Metrics storage unavailable' },
           );
+        }
+      }
+      if (pendingRemediations) {
+        const result = await handleClaimPendingRemediations(url.searchParams, {
+          claimRemediationsFn,
+          now,
+        });
+        return reply(result.status, result.body);
+      }
+      if (remediationResultMatch) {
+        try {
+          const payload = await readJsonBody(req);
+          const result = await handleRecordRemediationResult(remediationResultMatch[1], payload, {
+            recordResultFn,
+            now,
+          });
+          return reply(result.status, result.body);
+        } catch (error) {
+          if (error?.code === 'PAYLOAD_TOO_LARGE') return reply(413, { error: 'Payload too large' });
+          return reply(error instanceof SyntaxError ? 400 : 503, {
+            error: error instanceof SyntaxError ? 'Invalid JSON' : 'Remediation storage unavailable',
+          });
         }
       }
 
@@ -315,6 +360,20 @@ export function createMetricsServer({
             error: error instanceof SyntaxError ? 'Invalid JSON' : 'Approval storage unavailable',
           });
         }
+      }
+
+      if (req.method === 'GET' && pathname === '/api/remediations') {
+        const result = await handleListRemediations(url.searchParams, { queryRemediationsFn });
+        return reply(result.status, result.body);
+      }
+
+      const executeApprovalMatch = req.method === 'POST' && /^\/api\/approvals\/([^/]+)\/execute$/.exec(pathname);
+      if (executeApprovalMatch) {
+        const result = await handleExecuteApproval(executeApprovalMatch[1], session, {
+          executeRemediationFn,
+          now,
+        });
+        return reply(result.status, result.body);
       }
 
       const approvalDecisionMatch = req.method === 'POST' && /^\/api\/approvals\/([^/]+)\/decision$/.exec(pathname);

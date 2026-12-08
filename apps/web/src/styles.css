@@ -414,8 +414,20 @@ input[type="text"], input[type="password"], select {
   border: 1px solid #166534;
 }
 
-.badge-rejected, .badge-expired {
+.badge-rejected, .badge-expired, .badge-failed {
   background: #331618;
   color: #fca5a5;
   border: 1px solid #991b1b;
+}
+
+.badge-queued, .badge-running {
+  background: #172554;
+  color: #93c5fd;
+  border: 1px solid #1d4ed8;
+}
+
+.badge-succeeded {
+  background: #122b1b;
+  color: #86efac;
+  border: 1px solid #166534;
 }

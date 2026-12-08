@@ -14,6 +14,7 @@ const state = {
   alerts: [],
   hermesAnalyses: [],
   approvals: [],
+  remediations: [],
   auditEvents: [],
   loading: false,
   refreshTimer: null,
@@ -38,6 +39,7 @@ const panelsGrid = document.getElementById('panels-grid');
 const alertsList = document.getElementById('alerts-list');
 const hermesList = document.getElementById('hermes-list');
 const approvalsList = document.getElementById('approvals-list');
+const remediationsList = document.getElementById('remediations-list');
 const auditList = document.getElementById('audit-list');
 
 function panelKey(panel) {
@@ -283,15 +285,21 @@ function renderApprovals() {
   approvalsList.innerHTML = state.approvals
     .map((req) => {
       const statusClass = `badge-${req.status}`;
-      const actionsHtml =
-        req.status === 'pending'
-          ? `
-            <div class="record-actions">
-              <button type="button" class="btn btn-primary" data-decide-approval="${escapeHtml(req.id)}" data-decision="approve">Approve</button>
-              <button type="button" class="btn btn-danger" data-decide-approval="${escapeHtml(req.id)}" data-decision="reject">Reject</button>
-            </div>
-          `
-          : '';
+      let actionsHtml = '';
+      if (req.status === 'pending') {
+        actionsHtml = `
+          <div class="record-actions">
+            <button type="button" class="btn btn-primary" data-decide-approval="${escapeHtml(req.id)}" data-decision="approve">Approve</button>
+            <button type="button" class="btn btn-danger" data-decide-approval="${escapeHtml(req.id)}" data-decision="reject">Reject</button>
+          </div>
+        `;
+      } else if (req.status === 'approved') {
+        actionsHtml = `
+          <div class="record-actions">
+            <button type="button" class="btn btn-primary" data-execute-approval="${escapeHtml(req.id)}">Queue Execution</button>
+          </div>
+        `;
+      }
       return `
         <article class="record-item">
           <div class="record-top">
@@ -302,6 +310,31 @@ function renderApprovals() {
           <div class="record-meta">Requested by: ${escapeHtml(req.requestedBy)} · Channel: ${escapeHtml(req.channel)}${req.targetService ? ` · Service: ${escapeHtml(req.targetService)}` : ''}</div>
           ${req.decidedBy ? `<div class="record-meta">Decided by: ${escapeHtml(req.decidedBy)}${req.decisionNote ? ` (${escapeHtml(req.decisionNote)})` : ''}</div>` : ''}
           ${actionsHtml}
+        </article>
+      `;
+    })
+    .join('');
+}
+
+function renderRemediations() {
+  if (state.remediations.length === 0) {
+    remediationsList.innerHTML = '<div class="empty-state">No remediation executions recorded yet.</div>';
+    return;
+  }
+
+  remediationsList.innerHTML = state.remediations
+    .map((exec) => {
+      const statusClass = `badge-${exec.status}`;
+      const output = exec.errorMessage || exec.stderr || exec.stdout || '';
+      return `
+        <article class="record-item">
+          <div class="record-top">
+            <strong>#${escapeHtml(exec.id)} · ${escapeHtml(exec.commandSummary)}</strong>
+            <span class="badge ${statusClass}">${escapeHtml(exec.status)}</span>
+          </div>
+          <div class="record-meta">Host: ${escapeHtml(exec.hostId)} · Approval: #${escapeHtml(exec.approvalId)}${exec.exitCode !== null ? ` · Exit: ${escapeHtml(exec.exitCode)}` : ''}</div>
+          ${output ? `<div class="record-meta">${escapeHtml(output)}</div>` : ''}
+          <div class="record-meta">Created: ${escapeHtml(formatTimestamp(exec.createdAt))}${exec.finishedAt ? ` · Finished: ${escapeHtml(formatTimestamp(exec.finishedAt))}` : ''}</div>
         </article>
       `;
     })
@@ -354,13 +387,14 @@ async function refreshAllSeries() {
 
 async function loadInitialDashboard() {
   try {
-    const [hostsRes, catalogRes, dashRes, alertsRes, hermesRes, approvalsRes, auditRes] = await Promise.all([
+    const [hostsRes, catalogRes, dashRes, alertsRes, hermesRes, approvalsRes, remediationsRes, auditRes] = await Promise.all([
       apiFetch('/api/hosts'),
       apiFetch('/api/metrics/catalog'),
       apiFetch('/api/dashboard'),
       apiFetch('/api/alerts'),
       apiFetch('/api/hermes/analyses'),
       apiFetch('/api/approvals'),
+      apiFetch('/api/remediations'),
       apiFetch('/api/audit'),
     ]);
     state.hosts = hostsRes.hosts ?? [];
@@ -372,6 +406,7 @@ async function loadInitialDashboard() {
     state.alerts = alertsRes.alerts ?? [];
     state.hermesAnalyses = hermesRes.analyses ?? [];
     state.approvals = approvalsRes.approvals ?? [];
+    state.remediations = remediationsRes.executions ?? [];
     state.auditEvents = auditRes.events ?? [];
 
     renderHosts();
@@ -380,6 +415,7 @@ async function loadInitialDashboard() {
     renderAlerts();
     renderHermesAnalyses();
     renderApprovals();
+    renderRemediations();
     renderAudit();
 
     await refreshAllSeries();
@@ -390,12 +426,13 @@ async function loadInitialDashboard() {
 
 async function refreshLiveData() {
   try {
-    const [hostsRes, catalogRes, alertsRes, hermesRes, approvalsRes, auditRes] = await Promise.all([
+    const [hostsRes, catalogRes, alertsRes, hermesRes, approvalsRes, remediationsRes, auditRes] = await Promise.all([
       apiFetch('/api/hosts'),
       apiFetch('/api/metrics/catalog'),
       apiFetch('/api/alerts'),
       apiFetch('/api/hermes/analyses'),
       apiFetch('/api/approvals'),
+      apiFetch('/api/remediations'),
       apiFetch('/api/audit'),
     ]);
     state.hosts = hostsRes.hosts ?? [];
@@ -403,6 +440,7 @@ async function refreshLiveData() {
     state.alerts = alertsRes.alerts ?? [];
     state.hermesAnalyses = hermesRes.analyses ?? [];
     state.approvals = approvalsRes.approvals ?? [];
+    state.remediations = remediationsRes.executions ?? [];
     state.auditEvents = auditRes.events ?? [];
 
     renderHosts();
@@ -410,6 +448,7 @@ async function refreshLiveData() {
     renderAlerts();
     renderHermesAnalyses();
     renderApprovals();
+    renderRemediations();
     renderAudit();
     await refreshAllSeries();
   } catch (error) {
@@ -599,31 +638,57 @@ hermesList.addEventListener('click', async (event) => {
 });
 
 approvalsList.addEventListener('click', async (event) => {
-  const button = event.target.closest('button[data-decide-approval]');
-  if (!button) return;
-  const approvalId = button.dataset.decideApproval;
-  const decision = button.dataset.decision;
-  if (!approvalId || !decision) return;
+  const decideBtn = event.target.closest('button[data-decide-approval]');
+  if (decideBtn) {
+    const approvalId = decideBtn.dataset.decideApproval;
+    const decision = decideBtn.dataset.decision;
+    if (!approvalId || !decision) return;
 
-  button.disabled = true;
-  try {
-    await apiFetch(`/api/approvals/${encodeURIComponent(approvalId)}/decision`, {
-      method: 'POST',
-      body: JSON.stringify({ decision }),
-    });
-    showStatus(`Approval #${approvalId} marked as ${decision === 'approve' ? 'approved' : 'rejected'}.`, 'ok');
-    const [approvalsRes, auditRes] = await Promise.all([
-      apiFetch('/api/approvals'),
-      apiFetch('/api/audit'),
-    ]);
-    state.approvals = approvalsRes.approvals ?? [];
-    state.auditEvents = auditRes.events ?? [];
-    renderApprovals();
-    renderAudit();
-  } catch (error) {
-    showStatus(error.message, 'error');
-  } finally {
-    button.disabled = false;
+    decideBtn.disabled = true;
+    try {
+      await apiFetch(`/api/approvals/${encodeURIComponent(approvalId)}/decision`, {
+        method: 'POST',
+        body: JSON.stringify({ decision }),
+      });
+      showStatus(`Approval #${approvalId} marked as ${decision === 'approve' ? 'approved' : 'rejected'}.`, 'ok');
+      const [approvalsRes, auditRes] = await Promise.all([
+        apiFetch('/api/approvals'),
+        apiFetch('/api/audit'),
+      ]);
+      state.approvals = approvalsRes.approvals ?? [];
+      state.auditEvents = auditRes.events ?? [];
+      renderApprovals();
+      renderAudit();
+    } catch (error) {
+      showStatus(error.message, 'error');
+    } finally {
+      decideBtn.disabled = false;
+    }
+    return;
+  }
+
+  const execBtn = event.target.closest('button[data-execute-approval]');
+  if (execBtn) {
+    const approvalId = execBtn.dataset.executeApproval;
+    if (!approvalId) return;
+
+    execBtn.disabled = true;
+    try {
+      await apiFetch(`/api/approvals/${encodeURIComponent(approvalId)}/execute`, { method: 'POST' });
+      showStatus(`Queued whitelisted remediation execution for approval #${approvalId}.`, 'ok');
+      const [remediationsRes, auditRes] = await Promise.all([
+        apiFetch('/api/remediations'),
+        apiFetch('/api/audit'),
+      ]);
+      state.remediations = remediationsRes.executions ?? [];
+      state.auditEvents = auditRes.events ?? [];
+      renderRemediations();
+      renderAudit();
+    } catch (error) {
+      showStatus(error.message, 'error');
+    } finally {
+      execBtn.disabled = false;
+    }
   }
 });
 
