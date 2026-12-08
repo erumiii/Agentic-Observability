@@ -109,13 +109,14 @@ Implemented:
 - **Sprint 7:** Done (repeatable E2E incident flow test `tests/e2e/incident-flow.test.js`, full Chrome dashboard walkthrough, and Phase 2 completion).
 - **Sprint 8:** Done (automated incident pipeline `P3-01`: auto-Hermes + Telegram request on `alert.opened` and auto-queue on `approval.approved`, deduplicated).
 - **Sprint 9:** Done (pluggable BYOK OpenAI-compatible LLM adapter `P3-02` with strict `WHITELIST_ACTIONS` enforcement and deterministic fallback).
-- **Sprint 10 (Next):** Configurable safe whitelist action mapping on collector (`P3-03`, see `docs/phase-3/roadmap.md`).
+- **Sprint 10:** Done (configurable allowlisted remediation action mapping `P3-03` via `REMEDIATION_MAP_PATH` with `ALLOWED_BINARIES` and `execFile`).
+- **Sprint 11 (Next):** Production Packaging & Retention (`P3-04`, see `docs/phase-3/roadmap.md`).
 
 ## 7) Known gaps / next work
 Phase 3 decisions and roadmap:
 - Decisions & audit traceability: `docs/decisions/2026-12-08-phase-3-decisions.md`
 - Roadmap (Sprints 8–11): `docs/phase-3/roadmap.md`
-- Immediate next step: create `docs/phase-3/sprint-10-tasks.md` and implement Sprint 10 (Configurable safe whitelist action mapping on collector with `execFile` and binary allowlist).
+- Immediate next step: create `docs/phase-3/sprint-11-tasks.md` and implement Sprint 11 (`/healthz`, `/readyz`, PostgreSQL metric retention pruning, `Dockerfile`, `docker-compose.yml` + TLS reverse proxy).
 
 ## 8) Relevant test commands
 - `npm test` (unit + UI tests; PG integration tests skip without `TEST_DATABASE_URL`)

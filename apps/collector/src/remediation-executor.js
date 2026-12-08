@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { promisify } from 'node:util';
 
 const execFileAsync = promisify(execFile);
@@ -10,9 +11,49 @@ export const WHITELIST_ACTIONS = [
   'toggle_mode',
 ];
 
+export const ALLOWED_BINARIES = [
+  'systemctl',
+  'service',
+  'redis-cli',
+  'nginx',
+  'supervisorctl',
+  'docker',
+];
+
 const WHITELIST_SET = new Set(WHITELIST_ACTIONS);
+const ALLOWED_BINARY_SET = new Set(ALLOWED_BINARIES);
 const SERVICE_NAME_RE = /^[a-zA-Z0-9@._-]{1,128}$/;
+const ARG_RE = /^[a-zA-Z0-9@._:=/-]{1,128}$/;
 const MAX_OUTPUT_CHARS = 4096;
+
+function isPlainObject(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function isValidServiceName(targetService) {
+  return (
+    typeof targetService === 'string' &&
+    SERVICE_NAME_RE.test(targetService) &&
+    !targetService.includes('..') &&
+    !targetService.startsWith('-')
+  );
+}
+
+function isValidCommandSpec(spec) {
+  if (!isPlainObject(spec)) return false;
+  for (const key of Object.keys(spec)) {
+    if (key !== 'bin' && key !== 'args') return false;
+  }
+  if (typeof spec.bin !== 'string' || !ALLOWED_BINARY_SET.has(spec.bin)) {
+    return false;
+  }
+  if (!Array.isArray(spec.args) || spec.args.length < 1 || spec.args.length > 16) {
+    return false;
+  }
+  return spec.args.every(
+    (arg) => typeof arg === 'string' && ARG_RE.test(arg) && !arg.includes('..'),
+  );
+}
 
 function truncateOutput(text) {
   if (typeof text !== 'string') return '';
@@ -20,19 +61,81 @@ function truncateOutput(text) {
 }
 
 /**
+ * Validate a static remediation action map loaded from operator config.
+ * Rejects shells, paths, unknown actions, invalid service names, and unsafe args.
+ */
+export function validateRemediationMap(rawMap) {
+  if (!isPlainObject(rawMap)) {
+    return { ok: false, error: 'Remediation map must be a JSON object' };
+  }
+
+  const normalized = {};
+  for (const [serviceName, actionsObj] of Object.entries(rawMap)) {
+    if (!isValidServiceName(serviceName)) {
+      return { ok: false, error: `Invalid service name in remediation map: ${serviceName}` };
+    }
+    if (!isPlainObject(actionsObj)) {
+      return { ok: false, error: `Action map for ${serviceName} must be an object` };
+    }
+
+    normalized[serviceName] = {};
+    for (const [action, spec] of Object.entries(actionsObj)) {
+      if (!WHITELIST_SET.has(action)) {
+        return { ok: false, error: `Action "${action}" is not in WHITELIST_ACTIONS` };
+      }
+      if (!isValidCommandSpec(spec)) {
+        return {
+          ok: false,
+          error: `Invalid command spec for ${serviceName}.${action} (binary must be in ALLOWED_BINARIES and args must be safe tokens)`,
+        };
+      }
+      normalized[serviceName][action] = {
+        bin: spec.bin,
+        args: [...spec.args],
+      };
+    }
+  }
+
+  return { ok: true, map: normalized };
+}
+
+export function loadRemediationMap(filePath) {
+  const raw = readFileSync(filePath, 'utf8');
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (error) {
+    throw new Error(`Invalid remediation map JSON in ${filePath}: ${error.message}`);
+  }
+  const validated = validateRemediationMap(parsed);
+  if (!validated.ok) {
+    throw new Error(`Invalid remediation map in ${filePath}: ${validated.error}`);
+  }
+  return validated.map;
+}
+
+/**
  * Validate action and targetService and map them to a fixed execFile command without a shell.
  */
-export function resolveWhitelistedCommand({ action, targetService } = {}) {
+export function resolveWhitelistedCommand({ action, targetService } = {}, { actionMap = null } = {}) {
   if (!WHITELIST_SET.has(action)) {
     return { ok: false, error: `Action "${action}" is not whitelisted` };
   }
-  if (
-    typeof targetService !== 'string' ||
-    !SERVICE_NAME_RE.test(targetService) ||
-    targetService.includes('..') ||
-    targetService.startsWith('-')
-  ) {
+  if (!isValidServiceName(targetService)) {
     return { ok: false, error: 'Valid targetService is required for whitelisted execution' };
+  }
+
+  const custom = actionMap?.[targetService]?.[action];
+  if (custom) {
+    if (!isValidCommandSpec(custom)) {
+      return { ok: false, error: `Configured mapping for ${targetService}.${action} is unsafe` };
+    }
+    return {
+      ok: true,
+      bin: custom.bin,
+      args: [...custom.args],
+      summary: `${custom.bin} ${custom.args.join(' ')}`,
+    };
   }
 
   let args;
@@ -64,9 +167,9 @@ async function defaultExecFile(bin, args, options) {
  */
 export async function executeWhitelistedAction(
   { action, targetService },
-  { runCommand = defaultExecFile, timeoutMs = 15000 } = {},
+  { runCommand = defaultExecFile, timeoutMs = 15000, actionMap = null } = {},
 ) {
-  const resolved = resolveWhitelistedCommand({ action, targetService });
+  const resolved = resolveWhitelistedCommand({ action, targetService }, { actionMap });
   if (!resolved.ok) {
     return {
       status: 'failed',
@@ -109,6 +212,7 @@ export async function pollAndExecuteRemediations({
   hostId,
   backendUrl,
   token,
+  actionMap = null,
   request = fetch,
   execute = executeWhitelistedAction,
 }) {
@@ -126,10 +230,10 @@ export async function pollAndExecuteRemediations({
   const results = [];
 
   for (const exec of executions) {
-    const outcome = await execute({
-      action: exec.action,
-      targetService: exec.targetService,
-    });
+    const outcome = await execute(
+      { action: exec.action, targetService: exec.targetService },
+      { actionMap },
+    );
     const resultUrl = new URL(`/remediations/${encodeURIComponent(exec.id)}/result`, backendUrl).toString();
     const reportRes = await request(resultUrl, {
       method: 'POST',

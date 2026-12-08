@@ -1,9 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import {
   executeWhitelistedAction,
+  loadRemediationMap,
   pollAndExecuteRemediations,
   resolveWhitelistedCommand,
+  validateRemediationMap,
 } from '../src/remediation-executor.js';
 
 test('resolveWhitelistedCommand maps whitelisted actions and rejects injection attempts', () => {
@@ -21,6 +26,65 @@ test('resolveWhitelistedCommand maps whitelisted actions and rejects injection a
   assert.equal(resolveWhitelistedCommand({ action: 'restart_service', targetService: '../etc/passwd' }).ok, false);
   assert.equal(resolveWhitelistedCommand({ action: 'restart_service', targetService: '-f' }).ok, false);
   assert.equal(resolveWhitelistedCommand({ action: 'restart_service', targetService: '' }).ok, false);
+});
+
+test('validateRemediationMap and loadRemediationMap enforce binary allowlist and safe args', () => {
+  const valid = validateRemediationMap({
+    redis: {
+      clear_queue: { bin: 'redis-cli', args: ['FLUSHDB'] },
+    },
+    'orders-api': {
+      scale_service: { bin: 'supervisorctl', args: ['restart', 'orders-worker'] },
+    },
+  });
+  assert.equal(valid.ok, true);
+  assert.deepEqual(
+    resolveWhitelistedCommand({ action: 'clear_queue', targetService: 'redis' }, { actionMap: valid.map }),
+    { ok: true, bin: 'redis-cli', args: ['FLUSHDB'], summary: 'redis-cli FLUSHDB' },
+  );
+  assert.deepEqual(
+    resolveWhitelistedCommand({ action: 'restart_service', targetService: 'redis' }, { actionMap: valid.map }),
+    { ok: true, bin: 'systemctl', args: ['restart', 'redis'], summary: 'systemctl restart redis' },
+  );
+
+  assert.equal(
+    validateRemediationMap({
+      redis: { clear_queue: { bin: 'sh', args: ['-c', 'echo hi'] } },
+    }).ok,
+    false,
+  );
+  assert.equal(
+    validateRemediationMap({
+      redis: { clear_queue: { bin: '/bin/bash', args: ['x'] } },
+    }).ok,
+    false,
+  );
+  assert.equal(
+    validateRemediationMap({
+      redis: { clear_queue: { bin: 'redis-cli', args: ['FLUSHDB; whoami'] } },
+    }).ok,
+    false,
+  );
+  assert.equal(
+    validateRemediationMap({
+      redis: { drop_db: { bin: 'redis-cli', args: ['FLUSHALL'] } },
+    }).ok,
+    false,
+  );
+
+  const dir = mkdtempSync(path.join(tmpdir(), 'rem-map-'));
+  try {
+    const goodPath = path.join(dir, 'good.json');
+    writeFileSync(goodPath, JSON.stringify({ nginx: { toggle_mode: { bin: 'nginx', args: ['-s', 'reload'] } } }));
+    const loaded = loadRemediationMap(goodPath);
+    assert.deepEqual(loaded.nginx.toggle_mode, { bin: 'nginx', args: ['-s', 'reload'] });
+
+    const badPath = path.join(dir, 'bad.json');
+    writeFileSync(badPath, JSON.stringify({ nginx: { restart_service: { bin: 'bash', args: ['-c', 'id'] } } }));
+    assert.throws(() => loadRemediationMap(badPath), /Invalid remediation map/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('executeWhitelistedAction captures stdout on success and exitCode/stderr on failure', async () => {
