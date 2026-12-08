@@ -108,7 +108,12 @@ Implemented:
 - **Sprint 7:** Done (repeatable E2E incident flow test `tests/e2e/incident-flow.test.js`, full Chrome dashboard walkthrough, and Phase 2 completion).
 
 ## 7) Known gaps / next work
-All Phase 2 exit criteria in `docs/phase-2/roadmap.md` are met. Future Phase 3 work (multi-host, richer dashboarding, logs/traces, or broader automation) should start from a fresh Phase 3 roadmap/decision record.
+All Phase 2 exit criteria in `docs/phase-2/roadmap.md` are met.
+
+Phase 3 decisions and roadmap are now documented and ready for sprint-by-sprint execution:
+- Decisions & audit traceability: `docs/decisions/2026-12-08-phase-3-decisions.md`
+- Roadmap (Sprints 8–11): `docs/phase-3/roadmap.md`
+- Immediate next step: create `docs/phase-3/sprint-8-tasks.md` and implement Sprint 8 (Automated Incident Pipeline).
 
 ## 8) Relevant test commands
 - `npm test` (unit + UI tests; PG integration tests skip without `TEST_DATABASE_URL`)
