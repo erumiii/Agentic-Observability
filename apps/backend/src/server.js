@@ -26,6 +26,7 @@ import { evaluateAllHostAlerts, queryAlerts } from './alert-service.js';
 import { persistAuditEvent, queryAuditEvents } from './audit-log.js';
 import { analyzeAlertById, queryHermesAnalyses } from './hermes-service.js';
 import { decideApproval, queryApprovals, requestApprovalForAnalysis } from './approval-service.js';
+import { createIncidentPipeline } from './incident-pipeline.js';
 import {
   claimPendingRemediations,
   executeApprovedRemediation,
@@ -111,11 +112,22 @@ export function createMetricsServer({
   claimRemediationsFn = claimPendingRemediations,
   recordResultFn = recordRemediationResult,
   telegramChannel = null,
+  autoAnalyzeOnAlert = false,
+  autoExecuteOnApproval = false,
+  onAlertOpened = null,
+  onApprovalDecided = null,
   webDir = DEFAULT_WEB_DIR,
 }) {
   if (!token) throw new Error('METRICS_TOKEN is required');
 
   const authConfig = { dashboardPassword, dashboardUsername, sessionSecret, secureCookie, now };
+  const defaultPipeline = createIncidentPipeline({
+    autoAnalyzeOnAlert,
+    autoExecuteOnApproval,
+    telegramChannel,
+  });
+  const effectiveOnAlertOpened = onAlertOpened ?? defaultPipeline.onAlertOpened;
+  const effectiveOnApprovalDecided = onApprovalDecided ?? defaultPipeline.onApprovalDecided;
 
   return createServer(async (req, res) => {
     const reply = (status, body, extraHeaders = {}) => {
@@ -265,6 +277,7 @@ export function createMetricsServer({
         const result = await handleTelegramWebhook(req.headers, body, {
           telegramChannel,
           decideApprovalFn,
+          onApproved: effectiveOnApprovalDecided,
           now,
         });
         return reply(result.status, result.body);
@@ -325,6 +338,7 @@ export function createMetricsServer({
         const result = await handleListAlerts(url.searchParams, {
           evaluateAllAlertsFn,
           queryAlertsFn,
+          onAlertOpened: effectiveOnAlertOpened,
           now,
         });
         return reply(result.status, result.body);
@@ -382,6 +396,7 @@ export function createMetricsServer({
           const body = await readJsonBody(req);
           const result = await handleDecideApproval(approvalDecisionMatch[1], body, session, {
             decideApprovalFn,
+            onApproved: effectiveOnApprovalDecided,
             now,
           });
           return reply(result.status, result.body);

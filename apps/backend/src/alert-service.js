@@ -64,7 +64,13 @@ function buildAlertDetails(alertType, metricsMap) {
  * Evaluate threshold and heartbeat rules for one host and persist open/resolve transitions
  * without duplicating already-open alerts or audit events.
  */
-export async function evaluateHostAlerts(hostId, now = Date.now(), client = db) {
+export async function evaluateHostAlerts(hostId, now = Date.now(), client = db, options = {}) {
+  if (client && typeof client.query !== 'function') {
+    options = client;
+    client = db;
+  }
+  const { onAlertOpened = null } = options ?? {};
+
   const heartbeats = await queryMetrics(hostId, 'host.heartbeat', now - 30000, now + 1, client);
   const cpu = await getLatestMetricSamples(hostId, 'cpu.utilization', 3, client);
   const memUtil = await getLatestMetricSamples(hostId, 'memory.utilization', 3, client);
@@ -106,20 +112,38 @@ export async function evaluateHostAlerts(hostId, now = Date.now(), client = db) 
       const { rows: inserted } = await client.query(
         `INSERT INTO alerts (host_id, alert_type, status, opened_at, last_evaluated_at, details)
          VALUES ($1, $2, 'open', $3, $3, $4::jsonb)
-         RETURNING id`,
+         RETURNING id, host_id, alert_type, status, opened_at, resolved_at, last_evaluated_at, details`,
         [hostId, alertType, evalDate, JSON.stringify(details)],
       );
+      const openedAlert = mapAlertRow(inserted[0]);
       await persistAuditEvent(
         {
           eventType: 'alert.opened',
           hostId,
           actor: 'system',
           summary: summarizeAlert(alertType, hostId, true),
-          details: { alertId: String(inserted[0].id), alertType },
+          details: { alertId: openedAlert.id, alertType },
           createdAt: now,
         },
         client,
       );
+      if (typeof onAlertOpened === 'function') {
+        try {
+          await onAlertOpened(openedAlert, { now, client });
+        } catch (error) {
+          await persistAuditEvent(
+            {
+              eventType: 'pipeline.error',
+              hostId,
+              actor: 'system',
+              summary: `Automated incident pipeline failed for alert #${openedAlert.id}`,
+              details: { alertId: openedAlert.id, alertType, error: error?.message ?? 'pipeline_failed' },
+              createdAt: now,
+            },
+            client,
+          );
+        }
+      }
     } else if (isActive && openRow) {
       await client.query(
         'UPDATE alerts SET last_evaluated_at = $2 WHERE id = $1',
@@ -147,10 +171,14 @@ export async function evaluateHostAlerts(hostId, now = Date.now(), client = db) 
   }
 }
 
-export async function evaluateAllHostAlerts(now = Date.now(), client = db) {
+export async function evaluateAllHostAlerts(now = Date.now(), client = db, options = {}) {
+  if (client && typeof client.query !== 'function') {
+    options = client;
+    client = db;
+  }
   const hosts = await listHosts({ limit: 500 }, client);
   for (const host of hosts) {
-    await evaluateHostAlerts(host.hostId, now, client);
+    await evaluateHostAlerts(host.hostId, now, client, options);
   }
 }
 

@@ -199,6 +199,7 @@ export async function handleSaveDashboard(body, session, {
 export async function handleListAlerts(searchParams, {
   evaluateAllAlertsFn = evaluateAllHostAlerts,
   queryAlertsFn = queryAlerts,
+  onAlertOpened = null,
   now = Date.now,
 } = {}) {
   const limitCheck = parseBoundedLimit(searchParams.get('limit'), DEFAULT_ALERTS_LIMIT, MAX_ALERTS_LIMIT);
@@ -213,7 +214,11 @@ export async function handleListAlerts(searchParams, {
   const hostId = rawHostId !== null && rawHostId.trim() !== '' ? rawHostId.trim() : undefined;
 
   try {
-    await evaluateAllAlertsFn(now());
+    if (typeof onAlertOpened === 'function') {
+      await evaluateAllAlertsFn(now(), { onAlertOpened });
+    } else {
+      await evaluateAllAlertsFn(now());
+    }
     const alerts = await queryAlertsFn({ hostId, status, limit: limitCheck.value });
     return { status: 200, body: { alerts } };
   } catch {
@@ -404,6 +409,7 @@ export async function handleRequestApproval(body, session, {
 
 export async function handleDecideApproval(approvalId, body, session, {
   decideApprovalFn = decideApproval,
+  onApproved = null,
   now = Date.now,
 } = {}) {
   if (!/^\d+$/.test(String(approvalId ?? ''))) {
@@ -422,6 +428,7 @@ export async function handleDecideApproval(approvalId, body, session, {
       decidedBy: session.username,
       note: body.note ?? null,
       now: now(),
+      ...(typeof onApproved === 'function' ? { onApproved } : {}),
     });
     if (!result.ok) {
       return { status: result.status, body: { error: result.error } };
@@ -435,6 +442,7 @@ export async function handleDecideApproval(approvalId, body, session, {
 export async function handleTelegramWebhook(reqHeaders, body, {
   telegramChannel = null,
   decideApprovalFn = decideApproval,
+  onApproved = null,
   now = Date.now,
 } = {}) {
   const secretHeader = reqHeaders?.['x-telegram-bot-api-secret-token'];
@@ -456,6 +464,7 @@ export async function handleTelegramWebhook(reqHeaders, body, {
       decidedBy: parsed.actor,
       note: parsed.note,
       now: now(),
+      ...(typeof onApproved === 'function' ? { onApproved } : {}),
     });
     if (!result.ok) {
       return { status: result.status, body: { error: result.error } };

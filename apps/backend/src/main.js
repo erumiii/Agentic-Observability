@@ -1,11 +1,14 @@
 import { createMetricsServer } from './server.js';
-import { startAlertEvaluator } from './alert-service.js';
+import { evaluateAllHostAlerts, startAlertEvaluator } from './alert-service.js';
 import { createTelegramChannel } from './telegram-channel.js';
+import { createIncidentPipeline } from './incident-pipeline.js';
 
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', '::1', 'localhost']);
 const listenHost = process.env.LISTEN_HOST ?? '127.0.0.1';
 const port = Number(process.env.PORT ?? 8080);
 const evalIntervalMs = Number(process.env.ALERT_EVAL_INTERVAL_MS ?? 15000);
+const autoAnalyzeOnAlert = process.env.AUTO_ANALYZE_ON_ALERT !== 'false';
+const autoExecuteOnApproval = process.env.AUTO_EXECUTE_ON_APPROVAL !== 'false';
 
 if (!LOOPBACK_HOSTS.has(listenHost)) {
   console.warn(
@@ -25,6 +28,12 @@ const telegramChannel = createTelegramChannel({
   allowedUserIds: allowedTelegramUsers,
 });
 
+const pipeline = createIncidentPipeline({
+  autoAnalyzeOnAlert,
+  autoExecuteOnApproval,
+  telegramChannel,
+});
+
 const server = createMetricsServer({
   token: process.env.METRICS_TOKEN,
   dashboardPassword: process.env.DASHBOARD_PASSWORD,
@@ -32,11 +41,18 @@ const server = createMetricsServer({
   sessionSecret: process.env.DASHBOARD_SESSION_SECRET,
   secureCookie: process.env.DASHBOARD_SECURE_COOKIE === 'true',
   telegramChannel,
+  autoAnalyzeOnAlert,
+  autoExecuteOnApproval,
+  onAlertOpened: pipeline.onAlertOpened,
+  onApprovalDecided: pipeline.onApprovalDecided,
 });
 
 let evaluator = null;
 if (Number.isFinite(evalIntervalMs) && evalIntervalMs > 0) {
-  evaluator = startAlertEvaluator({ intervalMs: evalIntervalMs });
+  evaluator = startAlertEvaluator({
+    intervalMs: evalIntervalMs,
+    evaluate: (ts) => evaluateAllHostAlerts(ts, { onAlertOpened: pipeline.onAlertOpened }),
+  });
 }
 
 const shutdown = () => {

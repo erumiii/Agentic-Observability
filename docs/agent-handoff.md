@@ -43,6 +43,7 @@ Implemented:
 - Hermes raw-metrics context builder (`hermes-context.js`), whitelist-enforced incident analyzer (`hermes.js`, `hermes-service.js`), and engineer APIs (`POST /api/alerts/:id/analyze`, `GET /api/hermes/analyses`, `hermes_analyses` table)
 - persisted human approval workflow (`approval_requests` table, `approval.js`, `approval-service.js`, `telegram-channel.js`) with engineer APIs (`GET /api/approvals`, `POST /api/approvals`, `POST /api/approvals/:id/decision`) and authenticated Telegram webhook (`POST /webhooks/telegram`)
 - safe whitelist remediation executor (`remediation_executions` table, `remediation-service.js`, `apps/collector/src/remediation-executor.js`) with engineer APIs (`GET /api/remediations`, `POST /api/approvals/:id/execute`) and collector polling endpoints (`GET /remediations/pending`, `POST /remediations/:id/result`)
+- automated incident pipeline (`incident-pipeline.js`: `alert.opened -> Hermes -> Telegram approval request`, and `approval.approved -> queued remediation`, configurable via `AUTO_ANALYZE_ON_ALERT` and `AUTO_EXECUTE_ON_APPROVAL`)
 - schema migration runner (`npm run migrate` / `apps/backend/src/migrate.js`)
 - static asset serving for the self-hosted web UI (`GET /`, `/styles.css`, `/client.js`, `/chart.js`, `/escape.js`, `/favicon.ico`)
 
@@ -106,14 +107,14 @@ Implemented:
 - **Sprint 5:** Done (persisted approval queue, `canExecuteRemediation` execution gate, Telegram channel integration + secret-authenticated webhook, and Approval Queue UI).
 - **Sprint 6:** Done (whitelist-only `execFile` remediation executor, approval-gated execution queue, failure/stdout/stderr capture, audit events, and Remediation Executions UI).
 - **Sprint 7:** Done (repeatable E2E incident flow test `tests/e2e/incident-flow.test.js`, full Chrome dashboard walkthrough, and Phase 2 completion).
+- **Sprint 8:** Done (automated incident pipeline `P3-01`: auto-Hermes + Telegram request on `alert.opened` and auto-queue on `approval.approved`, deduplicated).
+- **Sprint 9 (Next):** Pluggable Hermes LLM Adapter (`P3-02`, see `docs/phase-3/roadmap.md`).
 
 ## 7) Known gaps / next work
-All Phase 2 exit criteria in `docs/phase-2/roadmap.md` are met.
-
-Phase 3 decisions and roadmap are now documented and ready for sprint-by-sprint execution:
+Phase 3 decisions and roadmap:
 - Decisions & audit traceability: `docs/decisions/2026-12-08-phase-3-decisions.md`
 - Roadmap (Sprints 8–11): `docs/phase-3/roadmap.md`
-- Immediate next step: create `docs/phase-3/sprint-8-tasks.md` and implement Sprint 8 (Automated Incident Pipeline).
+- Immediate next step: create `docs/phase-3/sprint-9-tasks.md` and implement Sprint 9 (Pluggable Hermes LLM Adapter with strict `WHITELIST_ACTIONS` enforcement and deterministic fallback).
 
 ## 8) Relevant test commands
 - `npm test` (unit + UI tests; PG integration tests skip without `TEST_DATABASE_URL`)

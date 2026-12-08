@@ -191,7 +191,7 @@ export async function requestApprovalForAnalysis(
  */
 export async function decideApproval(
   approvalId,
-  { decision, decidedBy, note = null, now = Date.now(), client = db } = {},
+  { decision, decidedBy, note = null, now = Date.now(), onApproved = null, client = db } = {},
 ) {
   if (decision !== 'approve' && decision !== 'reject') {
     return { ok: false, status: 400, error: 'decision must be approve or reject' };
@@ -257,6 +257,24 @@ export async function decideApproval(
     },
     client,
   );
+
+  if (updated.status === 'approved' && typeof onApproved === 'function') {
+    try {
+      await onApproved(updated, { now, client });
+    } catch (error) {
+      await persistAuditEvent(
+        {
+          eventType: 'pipeline.error',
+          hostId: updated.hostId,
+          actor: 'system',
+          summary: `Automated execution queue failed for approval #${updated.id}`,
+          details: { approvalId: updated.id, error: error?.message ?? 'pipeline_failed' },
+          createdAt: now,
+        },
+        client,
+      );
+    }
+  }
 
   return { ok: true, status: 200, approval: updated };
 }
