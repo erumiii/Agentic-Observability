@@ -818,6 +818,48 @@ input::placeholder {
   gap: 8px;
 }
 
+.panel-header-left {
+  display: flex;
+  align-items: start;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.panel-drag-handle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 24px;
+  color: var(--ink-muted);
+  cursor: grab;
+  flex: 0 0 auto;
+  border-radius: 4px;
+}
+
+.panel-drag-handle:hover {
+  color: var(--ink);
+  background: var(--surface-control);
+}
+
+.panel-card[draggable="true"] .panel-header {
+  cursor: grab;
+}
+
+.panel-card.is-dragging {
+  opacity: 0.45;
+  border-style: dashed;
+  border-color: var(--hairline-control);
+  cursor: grabbing;
+}
+
+.panel-card.is-drag-over {
+  background: var(--surface-selected);
+  outline: 1px solid var(--primary);
+  outline-offset: -1px;
+}
+
 .panel-widget-title {
   font-size: 14px;
   font-weight: 700;

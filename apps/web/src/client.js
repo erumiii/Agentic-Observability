@@ -23,6 +23,7 @@ const state = {
   selectedChartType: 'line',
   selectedMetrics: new Set(),
   editingTitleIndex: null,
+  draggingPanelIndex: null,
   activeDetailTab: 'alerts',
   filterQuery: '',
   loading: false,
@@ -339,11 +340,20 @@ function renderPanels() {
       ).join('');
 
       return `
-        <article class="panel-card" data-panel-index="${index}">
+        <article class="panel-card" data-panel-index="${index}" draggable="${state.editingTitleIndex === index ? 'false' : 'true'}">
           <div class="panel-header">
-            <div class="panel-title-wrap">
-              ${titleHtml}
-              <div class="panel-sub">Host: ${escapeHtml(panel.hostId)} · ${escapeHtml(chartTypeLabel(chartType))} · ${metrics.length} metric${metrics.length === 1 ? '' : 's'}</div>
+            <div class="panel-header-left">
+              <span class="panel-drag-handle" title="Drag to reorder panel" aria-hidden="true">
+                <svg width="12" height="14" viewBox="0 0 12 14" fill="currentColor">
+                  <circle cx="3.5" cy="2.5" r="1.2" /><circle cx="8.5" cy="2.5" r="1.2" />
+                  <circle cx="3.5" cy="7" r="1.2" /><circle cx="8.5" cy="7" r="1.2" />
+                  <circle cx="3.5" cy="11.5" r="1.2" /><circle cx="8.5" cy="11.5" r="1.2" />
+                </svg>
+              </span>
+              <div class="panel-title-wrap">
+                ${titleHtml}
+                <div class="panel-sub">Host: ${escapeHtml(panel.hostId)} · ${escapeHtml(chartTypeLabel(chartType))} · ${metrics.length} metric${metrics.length === 1 ? '' : 's'}</div>
+              </div>
             </div>
             <div class="panel-actions">
               <select class="panel-type-select" data-action="chartType" data-index="${index}" aria-label="Change chart model">${typeOptionsHtml}</select>
@@ -622,7 +632,7 @@ async function refreshAllSeries() {
   await Promise.all(
     [...uniquePairs.values()].map(({ hostId, metricName }) => fetchMetricSeries(hostId, metricName)),
   );
-  if (state.editingTitleIndex === null) {
+  if (state.editingTitleIndex === null && state.draggingPanelIndex === null) {
     renderPanels();
   }
 }
@@ -883,6 +893,29 @@ addPanelForm.addEventListener('submit', async (event) => {
   renderPanels();
 });
 
+function reorderPanels(fromIndex, toIndex) {
+  if (
+    !Number.isInteger(fromIndex) ||
+    !Number.isInteger(toIndex) ||
+    fromIndex < 0 ||
+    toIndex < 0 ||
+    fromIndex >= state.config.panels.length ||
+    toIndex >= state.config.panels.length ||
+    fromIndex === toIndex
+  ) {
+    return;
+  }
+  const [moved] = state.config.panels.splice(fromIndex, 1);
+  state.config.panels.splice(toIndex, 0, moved);
+  state.config.panels = state.config.panels.map((p, idx) => ({ ...p, order: idx }));
+}
+
+function clearDragClasses() {
+  panelsGrid.querySelectorAll('.panel-card').forEach((card) => {
+    card.classList.remove('is-dragging', 'is-drag-over');
+  });
+}
+
 function commitPanelTitle(index, rawValue) {
   if (!Number.isInteger(index) || index < 0 || index >= state.config.panels.length) {
     state.editingTitleIndex = null;
@@ -951,6 +984,70 @@ panelsGrid.addEventListener('focusout', (event) => {
   const index = Number(input.dataset.titleIndex);
   if (state.editingTitleIndex !== index) return;
   commitPanelTitle(index, input.value);
+});
+
+panelsGrid.addEventListener('dragstart', (event) => {
+  if (event.target.closest('input, select, button, textarea, a')) {
+    event.preventDefault();
+    return;
+  }
+  const card = event.target.closest('.panel-card[data-panel-index]');
+  if (!card) return;
+  const index = Number(card.dataset.panelIndex);
+  if (!Number.isInteger(index)) return;
+
+  state.draggingPanelIndex = index;
+  if (event.dataTransfer) {
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('text/plain', String(index));
+  }
+  card.classList.add('is-dragging');
+});
+
+panelsGrid.addEventListener('dragover', (event) => {
+  if (state.draggingPanelIndex === null) return;
+  const card = event.target.closest('.panel-card[data-panel-index]');
+  if (!card) return;
+  event.preventDefault();
+  if (event.dataTransfer) {
+    event.dataTransfer.dropEffect = 'move';
+  }
+  const targetIndex = Number(card.dataset.panelIndex);
+  panelsGrid.querySelectorAll('.panel-card.is-drag-over').forEach((el) => {
+    if (el !== card) el.classList.remove('is-drag-over');
+  });
+  if (targetIndex !== state.draggingPanelIndex) {
+    card.classList.add('is-drag-over');
+  }
+});
+
+panelsGrid.addEventListener('dragleave', (event) => {
+  const card = event.target.closest('.panel-card[data-panel-index]');
+  if (!card) return;
+  if (!event.relatedTarget || !card.contains(event.relatedTarget)) {
+    card.classList.remove('is-drag-over');
+  }
+});
+
+panelsGrid.addEventListener('drop', (event) => {
+  if (state.draggingPanelIndex === null) return;
+  const card = event.target.closest('.panel-card[data-panel-index]');
+  const fromIndex = state.draggingPanelIndex;
+  state.draggingPanelIndex = null;
+  clearDragClasses();
+  if (!card) return;
+
+  event.preventDefault();
+  const toIndex = Number(card.dataset.panelIndex);
+  if (Number.isInteger(fromIndex) && Number.isInteger(toIndex) && fromIndex !== toIndex) {
+    reorderPanels(fromIndex, toIndex);
+    renderPanels();
+  }
+});
+
+panelsGrid.addEventListener('dragend', () => {
+  state.draggingPanelIndex = null;
+  clearDragClasses();
 });
 
 panelsGrid.addEventListener('change', (event) => {
