@@ -1,93 +1,166 @@
 # Observability Platform + Hermes
 
-MVP: single Linux VM, metrics only, approval-gated Hermes remediation.
+Self-hosted, metrics-first observability and human-gated remediation platform for single Linux VMs — built without Grafana, with zero external UI libraries, and only one Node runtime dependency (`pg`).
 
-See `docs/decisions/` for the product and architecture decisions.
-See `docs/superpowers/plans/2026-12-08-observability-platform-mvp.md` for the implementation plan.
+## Overview
 
-## Operating Guide (Sprint 3)
+**Observability Platform + Hermes** monitors Linux server telemetry (CPU, memory, disk, network, heartbeat, and optional `systemd` unit health), detects threshold/heartbeat incidents automatically, diagnoses root causes with **Hermes** (pluggable BYOK OpenAI-compatible LLM or deterministic rule fallback), and executes only human-approved, allowlisted actions without ever spawning a shell.
 
-### 1. Database & Schema Migrations
+```text
+Linux VM Collector ──(METRICS_TOKEN)──▶ Backend API + Evaluator ──▶ PostgreSQL 16
+   (metrics +                              │                           │
+    remediation poller)                    ▼                           ▼
+                                     Hermes Analyzer             Self-Hosted Web UI
+                                    (BYOK LLM / Rules)         (6 Chart Models, Cookie Auth)
+                                           │                           ▲
+                                           ▼                           │
+                                 Telegram / Web Approval ────(Caddy TLS HTTPS)
+```
 
-Set `DATABASE_URL` to a PostgreSQL connection string and apply all schemas and migrations (base `metrics` table plus Sprint 3 `dashboards`, `alerts`, and `audit_events` tables):
+### Core Capabilities
+- **Self-Hosted Operations Console:** Dark monochrome dashboard supporting 6 SVG chart models (**Line**, **Stacked Area**, **Bar**, **Pie**, **Number**, **Gauge**), multi-metric composition in a single widget (for example, `memory.total` + `memory.used`), inline panel title renaming, persisted views, and configurable auto-refresh.
+- **Automated Incident Detection:** Background and on-demand evaluator for `missing_heartbeat`, `cpu_high`, `memory_high`, `disk_high`, and `service_down`.
+- **Hermes Incident Diagnosis:** Reads raw PostgreSQL metrics independently of saved dashboard panels, supports BYOK OpenAI-compatible endpoints (`HERMES_LLM_URL`) with strict whitelist enforcement, and automatically falls back to deterministic rules when unconfigured or invalid.
+- **Human Approval Gate:** Requires explicit engineer approval from the Web UI or Telegram webhook (`POST /webhooks/telegram`) before any remediation is queued.
+- **Safe Non-Shell Remediation:** The Linux collector polls approved work and executes only allowlisted binaries (`execFile`, `shell: false`) configured directly or via a read-only `REMEDIATION_MAP_PATH` JSON map, recording stdout/stderr/exit code and full audit history.
+- **Operational Readiness:** Automated DB migrations (`npm run migrate`), `/healthz` & `/readyz` probes, configurable metric retention pruning (`METRICS_RETENTION_DAYS`), and Docker Compose packaging with Caddy automatic HTTPS.
+
+---
+
+## Tech Stack
+
+| Layer | Technology | Notes |
+|---|---|---|
+| **Runtime & Backend** | Node.js 22+ (ESM, `node:http`) | Zero framework bloat; only runtime dependency is `pg` |
+| **Database** | PostgreSQL 16 | Stores metrics, dashboards, host metadata, alerts, Hermes analyses, approvals, remediations, and audit events |
+| **Frontend UI** | Vanilla HTML5 / CSS3 / ES Modules | Custom SVG chart engine (`Line`, `Stacked Area`, `Bar`, `Pie`, `Number`, `Gauge`); no Grafana, no bundler |
+| **Host Collector** | Node.js Linux agent + `systemd` | Samples `/proc`, `df`, and `systemctl`; polls/executes allowlisted remediations |
+| **Reverse Proxy & TLS** | Caddy 2 (`caddy:2-alpine`) | Automatic HTTPS reverse proxy to backend port `8080` |
+| **Packaging** | Docker & Docker Compose | Non-root `node:22-slim` container + PostgreSQL + automated migration service |
+| **Testing** | Native `node --test` | Unit, UI, PostgreSQL integration, and repeatable end-to-end incident flow tests |
+| **Optional Integrations** | OpenAI-compatible Chat Completions & Telegram Bot API | BYOK LLM diagnosis + `/approve` / `/reject` chat workflow |
+
+---
+
+## Quick Start (Plug & Play with Docker Compose)
+
+### Prerequisites
+- Docker and Docker Compose v2
+- A Linux VM target (or Docker `node:22-slim` container for local testing) to run the collector
+
+### 1. Configure Environment Variables
+
+Copy `.env.example` to `.env` and fill in your credentials:
+
+```bash
+cp .env.example .env
+```
+
+Minimum required variables in `.env`:
+
+| Variable | Purpose |
+|---|---|
+| `POSTGRES_PASSWORD` | Password for the PostgreSQL database |
+| `METRICS_TOKEN` | Secret bearer token used exclusively by the Linux collector |
+| `DASHBOARD_PASSWORD` | Engineer login password for the web dashboard |
+| `DASHBOARD_DOMAIN` | Public domain (e.g. `obs.example.com`) for Caddy HTTPS, or `localhost` for local testing |
+
+### 2. Start the Platform
+
+```bash
+docker compose up -d --build
+```
+
+This starts PostgreSQL (`postgres`), runs database migrations once (`migrate`), launches the backend (`backend`), and serves HTTPS on ports `80` and `443` via Caddy (`caddy`).
+
+Verify readiness:
+
+```bash
+curl -sk https://localhost/healthz
+curl -sk https://localhost/readyz
+```
+
+Expected responses: `{"status":"ok"}` and `{"status":"ready"}`.
+
+### 3. Open the Dashboard & Build Widgets
+
+1. Visit `https://<DASHBOARD_DOMAIN>` (or `https://localhost` when running locally — accept Caddy's self-signed local certificate in your browser).
+2. Sign in with `DASHBOARD_USERNAME` (default: `engineer`) and `DASHBOARD_PASSWORD`.
+3. Create a metric widget using the 3-step builder:
+   - **1. Select Instance** (and optional custom widget title)
+   - **2. Select Chart Model** (`Line`, `Stacked Area`, `Bar`, `Pie`, `Number`, or `Gauge`)
+   - **3. Select Metric Components** (check 1–6 discovered metrics, e.g. `memory.total` + `memory.used`) -> **Add Panel**
+4. Click any widget title to rename it inline, switch chart models from the widget header dropdown, and click **Save View** to persist to PostgreSQL.
+
+### 4. Connect a Linux Host Collector
+
+On the Linux VM you want to monitor, follow [`apps/collector/README.md`](apps/collector/README.md) to install and run the collector as a `systemd` service, or run it directly:
+
+```bash
+BACKEND_URL=https://<DASHBOARD_DOMAIN> METRICS_TOKEN=<your-metrics-token> node apps/collector/src/main.js
+```
+
+To quickly test locally on Windows/macOS using a temporary Linux container attached to the Compose network:
+
+```bash
+docker run -d --rm --name obs-collector \
+  --network agentic-observability_internal \
+  -v "$(pwd):/app:ro" -w /app \
+  -e BACKEND_URL=http://backend:8080 \
+  -e METRICS_TOKEN=<your-metrics-token> \
+  -e HOST_ID=demo-vm \
+  node:22-slim node apps/collector/src/main.js
+```
+
+*(If you run Compose with a custom project name `-p <name>`, set `--network <name>_internal`.)*
+
+### 5. Optional Integrations
+
+All optional features work safely out of the box when left blank:
+
+- **Hermes BYOK LLM:** Set `HERMES_LLM_URL` (e.g. OpenAI or local Ollama `/v1/chat/completions`), optional `HERMES_LLM_API_KEY`, and `HERMES_LLM_MODEL`. Non-whitelisted outputs automatically fall back to deterministic rules.
+- **Telegram Approval Channel:** Set `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `TELEGRAM_WEBHOOK_SECRET`, and `TELEGRAM_ALLOWED_USER_IDS`, then point your bot webhook to `https://<DASHBOARD_DOMAIN>/webhooks/telegram`.
+- **Automated Pipeline & Retention:** `AUTO_ANALYZE_ON_ALERT=true` and `AUTO_EXECUTE_ON_APPROVAL=true` run the full alert-to-queue flow automatically; `METRICS_RETENTION_DAYS=30` prunes old `metrics` rows while preserving `alerts`, approvals, remediations, and `audit_events` (`0` disables).
+- **Whitelisted Remediation Execution:** Set `ENABLE_REMEDIATION=true` on the collector and optionally `REMEDIATION_MAP_PATH` pointing to a read-only JSON action map (uses `execFile` with `ALLOWED_BINARIES` only).
+
+---
+
+## Local Development & Testing (Without Docker Compose)
+
+Run migrations and start the backend locally against a PostgreSQL instance:
 
 ```powershell
 $env:DATABASE_URL="postgres://postgres:postgres@127.0.0.1:5432/postgres"
 npm run migrate
-```
 
-### 2. Credentials & Network Security
-
-The collector and the engineer dashboard use **separate credentials**:
-
-- `METRICS_TOKEN`: Bearer token used only by the Linux collector (`POST /metrics/ingest`) and host health checks (`GET /hosts/<host-id>/health`). Never expose this token to browser code or browser storage.
-- `DASHBOARD_PASSWORD` (required for engineer login) and `DASHBOARD_USERNAME` (optional, defaults to `engineer`): Server-side credentials for the dashboard UI (`POST /auth/login`). Sessions use an `HttpOnly; SameSite=Strict` HMAC-signed cookie (`obs_session`).
-- `DASHBOARD_SESSION_SECRET` (optional): Custom HMAC signing secret for session cookies.
-- `LISTEN_HOST` (optional, defaults to `127.0.0.1`) and `PORT` (optional, defaults to `8080`).
-- `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `TELEGRAM_WEBHOOK_SECRET`, and `TELEGRAM_ALLOWED_USER_IDS` (optional, Sprint 5): Enable sending human approval requests to Telegram and receiving `/approve <id>` or `/reject <id>` webhook callbacks on `POST /webhooks/telegram`.
-- `ENABLE_REMEDIATION=true` (optional on collector, Sprint 6): Enables polling `GET /remediations/pending` and executing **only** approved whitelisted `systemctl` actions on the Linux VM.
-- `REMEDIATION_MAP_PATH` (optional on collector, Sprint 10): Path to a read-only JSON file mapping `<targetService>.<whitelistedAction>` to `{ "bin": "<allowed-binary>", "args": [...] }` (`ALLOWED_BINARIES` only, `execFile` without shell; falls back to `systemctl`).
-- `AUTO_ANALYZE_ON_ALERT` and `AUTO_EXECUTE_ON_APPROVAL` (optional, default `true` in `main.js`, Sprint 8): Automatically trigger Hermes analysis + Telegram approval request when a new alert opens, and queue whitelisted execution as soon as an engineer approves.
-- `HERMES_LLM_URL`, `HERMES_LLM_API_KEY` (optional for local Ollama), `HERMES_LLM_MODEL`, and `HERMES_LLM_TIMEOUT_MS` (optional, Sprint 9): BYOK OpenAI-compatible chat-completions endpoint for Hermes diagnosis. Unconfigured, failing, or non-whitelisted LLM responses fall back automatically to deterministic rules.
-- `METRICS_RETENTION_DAYS` (optional, default `30`, Sprint 11) and `METRICS_RETENTION_INTERVAL_MS`: Automatically prunes expired rows from `metrics` while preserving `alerts`, approvals, remediations, and `audit_events` (`0` disables).
-
-> **Security requirement:** Keep `LISTEN_HOST=127.0.0.1` for local use. Before exposing the dashboard remotely, place it behind a **TLS reverse proxy** (HTTPS) and set `DASHBOARD_SECURE_COOKIE=true`.
-
-### 3. Production Deployment (Docker Compose + Caddy TLS)
-
-Copy `.env.example` to `.env`, set strong secrets, and launch PostgreSQL + automated migrations + backend + Caddy TLS proxy:
-
-```bash
-cp .env.example .env
-docker compose up -d --build
-```
-
-Health & readiness probes:
-- `GET /healthz` -> `200 { "status": "ok" }` (process liveness)
-- `GET /readyz` -> `200 { "status": "ready" }` or `503 { "status": "unavailable" }` (PostgreSQL connectivity)
-
-### 4. Local Startup
-
-Start the backend (which serves the ingest listener, engineer APIs, and the self-hosted web UI):
-
-```powershell
-$env:DATABASE_URL="postgres://postgres:postgres@127.0.0.1:5432/postgres"
 $env:METRICS_TOKEN="collector-ingest-token"
 $env:DASHBOARD_PASSWORD="change-me-engineer-password"
 $env:DASHBOARD_USERNAME="engineer"
 node apps/backend/src/main.js
 ```
 
-Start the Linux collector on the monitored Linux VM (see `apps/collector/README.md` for systemd setup):
-
-```bash
-BACKEND_URL=http://127.0.0.1:8080 METRICS_TOKEN=collector-ingest-token node apps/collector/src/main.js
-```
-
-### 5. Browser Access
-
-Open `http://127.0.0.1:8080/` in a browser and sign in with `DASHBOARD_USERNAME` and `DASHBOARD_PASSWORD`.
-
-From the dashboard you can:
-- Inspect monitored hosts and `healthy` / `stale` heartbeat status
-- Discover collected metrics per host from PostgreSQL without hardcoded metric names
-- Add, remove, and reorder metric time-series panels and adjust the time range
-- Save the dashboard view (`PUT /api/dashboard`) so it persists across backend restarts
-- View persisted open/resolved alerts (`missing_heartbeat`, `cpu_high`) and audit history
-
-### 6. Running Tests
-
-Run unit and UI tests:
+Run unit, UI, and documentation tests:
 
 ```powershell
 npm test
 ```
 
-Run the full suite including isolated PostgreSQL integration tests and the repeatable end-to-end incident flow (`tests/e2e/incident-flow.test.js`, covering metric spike -> alert -> Hermes analysis -> Telegram approval -> whitelisted remediation -> recovery -> audit trail):
+Run the full test suite including isolated PostgreSQL integration tests and the repeatable end-to-end incident flow (`tests/e2e/incident-flow.test.js`):
 
 ```powershell
 $env:TEST_DATABASE_URL="postgres://postgres:postgres@127.0.0.1:5432/postgres"
 npm test
 ```
 
-All Phase 2 milestones (Sprints 1–7) are complete: single-VM metrics collection, PostgreSQL persistence, secured self-hosted dashboard without Grafana, Hermes context-aware diagnosis, Telegram approval gate, whitelist-only remediation execution, and end-to-end incident verification.
+---
+
+## Security Architecture & Documentation
+
+- **Strict Credential Isolation:** `METRICS_TOKEN` is accepted only on collector endpoints (`/metrics/ingest`, `/hosts/:id/health`, `/remediations/*`) and is never accepted on `/api/*` or exposed to browser assets. Engineer sessions use `HttpOnly; SameSite=Strict` HMAC-signed cookies (`DASHBOARD_SECURE_COOKIE=true` behind HTTPS).
+- **No Arbitrary Command Execution:** Collector remediation strictly rejects shells and unallowlisted binaries (`execFile`, `shell: false`).
+- **Human-in-the-Loop Gate:** No remediation executes without a persisted `approved` record in `approval_requests`.
+
+Architecture, product decisions, and implementation plans live in:
+- [`docs/decisions/`](docs/decisions/)
+- [`docs/superpowers/plans/2026-12-08-observability-platform-mvp.md`](docs/superpowers/plans/2026-12-08-observability-platform-mvp.md)
+- [`docs/agent-handoff.md`](docs/agent-handoff.md)

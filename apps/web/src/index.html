@@ -3,169 +3,255 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Observability Platform + Hermes</title>
+  <title>Observability Console · Hermes Ops</title>
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
+  <div class="env-strip" aria-hidden="true"></div>
+
   <section id="login-view" class="login-shell" hidden>
-    <div class="login-glow" aria-hidden="true"></div>
     <div class="login-card">
-      <span class="eyebrow">ENGINEER ACCESS</span>
-      <h1>Observability Platform</h1>
-      <p class="subtitle">Sign in with your engineer dashboard credentials to inspect hosts, alerts, and Hermes diagnoses.</p>
+      <div class="login-header">
+        <span class="account-chip">self-hosted-vm</span>
+        <h1>Observability Platform</h1>
+        <p class="subtitle">Sign in with your engineer credentials to inspect hosts, metric panels, alerts, and Hermes diagnoses.</p>
+      </div>
       <form id="login-form">
         <div class="field">
           <label for="login-username">Username</label>
-          <input id="login-username" name="username" type="text" autocomplete="username" value="engineer" required>
+          <input id="login-username" name="username" type="text" autocomplete="username" placeholder="engineer" value="engineer" required>
         </div>
 
         <div class="field">
           <label for="login-password">Password</label>
-          <input id="login-password" name="password" type="password" autocomplete="current-password" required>
+          <input id="login-password" name="password" type="password" autocomplete="current-password" placeholder="Enter dashboard password" required>
         </div>
 
         <div id="login-error" class="status-banner error" role="alert" hidden></div>
-        <button id="login-submit" type="submit" class="btn btn-primary btn-lg">Sign In</button>
+        <button id="login-submit" type="submit" class="btn btn-primary btn-login-submit">Sign In</button>
       </form>
     </div>
   </section>
 
   <div id="app-view" class="app-shell" hidden>
-    <header class="topbar">
-      <div class="brand-block">
-        <span class="eyebrow">SELF-HOSTED OBSERVABILITY</span>
-        <h1>Observability Platform + Hermes</h1>
-        <p class="subtitle">Single-VM telemetry, human-gated remediation, and full audit trail</p>
+    <header class="top-nav">
+      <div class="top-nav-left">
+        <div class="console-brand">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <rect x="3" y="3" width="7" height="7" rx="1" />
+            <rect x="14" y="3" width="7" height="7" rx="1" />
+            <rect x="3" y="14" width="7" height="7" rx="1" />
+            <path d="M14 17h7M17.5 14v7" />
+          </svg>
+          <span>Observability Console</span>
+        </div>
+        <div class="search-box">
+          <svg class="search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <circle cx="11" cy="11" r="7" />
+            <path d="m21 21-4.3-4.3" />
+          </svg>
+          <input id="global-search" class="global-search" type="text" placeholder="Filter hosts, alerts, or audit events..." aria-label="Filter hosts, alerts, or audit events">
+        </div>
       </div>
-      <div class="topbar-actions">
-        <span id="session-user" class="user-pill"></span>
-        <button id="logout-btn" type="button" class="btn btn-ghost">Sign Out</button>
+
+      <div class="top-nav-right">
+        <div class="nav-alert-indicator" title="Open alerts">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
+            <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+          </svg>
+          <span id="open-alerts-badge" class="notification-badge" hidden>0</span>
+        </div>
+
+        <div class="account-badge-group">
+          <span class="account-chip">self-hosted-vm</span>
+          <span id="session-user" class="account-user"></span>
+        </div>
+
+        <button id="logout-btn" type="button" class="btn btn-secondary">Sign Out</button>
       </div>
     </header>
 
-    <div id="global-status" class="status-banner" role="status" aria-live="polite" hidden></div>
-
-    <main class="layout">
-      <section class="card card-hosts" aria-labelledby="hosts-heading">
-        <div class="section-header">
-          <div>
-            <span class="eyebrow">INFRASTRUCTURE</span>
-            <h2 id="hosts-heading">Monitored Hosts</h2>
-          </div>
-        </div>
-        <div id="hosts-list" class="hosts-list"></div>
-      </section>
-
-      <section class="card card-canvas" aria-labelledby="builder-heading">
-        <div class="section-header">
-          <div>
-            <span class="eyebrow">TELEMETRY CANVAS</span>
-            <h2 id="builder-heading">Dashboard View &amp; Metric Panels</h2>
-          </div>
-          <div class="builder-controls">
-            <button id="refresh-btn" type="button" class="btn btn-login btn-icon" aria-label="Refresh dashboard" title="Refresh dashboard">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M21 12a9 9 0 1 1-2.64-6.36" />
-                <polyline points="21 3 21 9 15 9" />
-              </svg>
-            </button>
-            <div class="control-group">
-              <label for="auto-refresh-select">Auto-refresh</label>
-              <select id="auto-refresh-select">
-                <option value="0">Off</option>
-                <option value="5000" selected>5 seconds</option>
-                <option value="10000">10 seconds</option>
-                <option value="30000">30 seconds</option>
-                <option value="60000">1 minute</option>
-                <option value="300000">5 minutes</option>
-                <option value="900000">15 minutes</option>
-              </select>
-            </div>
-            <div class="control-group">
-              <label for="range-select">Range</label>
-              <select id="range-select">
-                <option value="900000">Last 15 minutes</option>
-                <option value="3600000">Last 1 hour</option>
-                <option value="21600000">Last 6 hours</option>
-                <option value="86400000">Last 24 hours</option>
-              </select>
-            </div>
-            <button id="save-view-btn" type="button" class="btn btn-primary">Save View</button>
-          </div>
-        </div>
-
-        <form id="add-panel-form" class="picker-bar">
-          <div class="field">
-            <label for="host-select">Host</label>
-            <select id="host-select"></select>
-          </div>
-          <div class="field">
-            <label for="metric-select">Discovered Metric</label>
-            <select id="metric-select"></select>
-          </div>
-          <button id="add-panel-btn" type="submit" class="btn btn-outline">Add Panel</button>
-        </form>
-
-        <div id="panels-grid" class="panels-grid"></div>
-      </section>
-
-      <div class="split-grid">
-        <section class="card card-core" aria-labelledby="alerts-heading">
-          <div class="section-header">
-            <div>
-              <span class="eyebrow">DETECTION ENGINE</span>
-              <h2 id="alerts-heading">Persisted Alerts</h2>
-            </div>
-          </div>
-          <div id="alerts-list" class="record-list"></div>
-        </section>
-
-        <section class="card card-pro" aria-labelledby="hermes-heading">
-          <div class="section-header">
-            <div>
-              <span class="eyebrow">HERMES AGENT</span>
-              <h2 id="hermes-heading">Hermes Diagnoses &amp; Recommendations</h2>
-            </div>
-          </div>
-          <div id="hermes-list" class="record-list"></div>
-        </section>
+    <div class="breadcrumb-bar">
+      <div class="breadcrumb-left">
+        <nav class="breadcrumbs" aria-label="Breadcrumb">
+          <a href="#section-hosts" class="link-text">Observability</a>
+          <span class="breadcrumb-sep">/</span>
+          <span id="breadcrumb-current" class="breadcrumb-current">Overview</span>
+        </nav>
       </div>
-
-      <div class="split-grid">
-        <section class="card" aria-labelledby="approvals-heading">
-          <div class="section-header">
-            <div>
-              <span class="eyebrow">HUMAN APPROVAL GATE</span>
-              <h2 id="approvals-heading">Approval Queue</h2>
-            </div>
-          </div>
-          <div id="approvals-list" class="record-list"></div>
-        </section>
-
-        <section class="card" aria-labelledby="remediations-heading">
-          <div class="section-header">
-            <div>
-              <span class="eyebrow">WHITELIST EXECUTOR</span>
-              <h2 id="remediations-heading">Remediation Executions</h2>
-            </div>
-          </div>
-          <div id="remediations-list" class="record-list"></div>
-        </section>
+      <div class="breadcrumb-right">
+        <span class="autosave-chip">Single-VM · Isolated Auth</span>
       </div>
+    </div>
 
-      <section class="card card-audit" aria-labelledby="audit-heading">
-        <div class="section-header">
-          <div>
-            <span class="eyebrow">IMMUTABLE AUDIT TRAIL</span>
-            <h2 id="audit-heading">Audit History</h2>
+    <div id="console-body" class="console-body">
+      <main class="console-main">
+        <div id="global-status" class="status-banner" role="status" aria-live="polite" hidden></div>
+
+        <section id="section-hosts" class="console-region" aria-labelledby="hosts-heading">
+          <div class="section-header">
+            <div class="section-title-group">
+              <h1 id="hosts-heading" class="page-title">Monitored Hosts <span id="hosts-count" class="count-meta">(0)</span></h1>
+            </div>
           </div>
-        </div>
-        <div id="audit-list" class="record-list"></div>
-      </section>
-    </main>
+          <div id="hosts-list" class="hosts-table-container"></div>
+        </section>
+
+        <section id="section-metrics" class="console-region" aria-labelledby="builder-heading">
+          <div class="section-header">
+            <div class="section-title-group">
+              <h2 id="builder-heading" class="panel-title">Metric Panels</h2>
+            </div>
+            <div class="builder-controls">
+              <button id="refresh-btn" type="button" class="btn btn-icon" aria-label="Refresh dashboard" title="Refresh dashboard">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+                  <polyline points="21 3 21 9 15 9" />
+                </svg>
+              </button>
+              <div class="control-group">
+                <label for="auto-refresh-select">Auto-refresh</label>
+                <select id="auto-refresh-select">
+                  <option value="0">Off</option>
+                  <option value="5000" selected>5 seconds</option>
+                  <option value="10000">10 seconds</option>
+                  <option value="30000">30 seconds</option>
+                  <option value="60000">1 minute</option>
+                  <option value="300000">5 minutes</option>
+                  <option value="900000">15 minutes</option>
+                </select>
+              </div>
+              <div class="control-group">
+                <label for="range-select">Range</label>
+                <select id="range-select">
+                  <option value="900000">Last 15 minutes</option>
+                  <option value="3600000">Last 1 hour</option>
+                  <option value="21600000">Last 6 hours</option>
+                  <option value="86400000">Last 24 hours</option>
+                </select>
+              </div>
+              <button id="save-view-btn" type="button" class="btn btn-primary">Save View</button>
+            </div>
+          </div>
+
+          <form id="add-panel-form" class="builder-form">
+            <div class="builder-row">
+              <div class="field">
+                <label for="host-select">1. Select Instance</label>
+                <select id="host-select"></select>
+              </div>
+              <div class="field field-grow">
+                <label for="panel-title-input">Widget Title (optional)</label>
+                <input id="panel-title-input" type="text" maxlength="80" placeholder="e.g. Memory Capacity &amp; Usage">
+              </div>
+            </div>
+
+            <div class="builder-step">
+              <div class="builder-step-header">
+                <span class="builder-step-label">2. Select Chart Model</span>
+              </div>
+              <div id="chart-type-picker" class="chart-type-grid" role="radiogroup" aria-label="Chart model">
+                <button type="button" class="chart-type-btn is-selected" data-chart-type="line" aria-pressed="true" title="Standard time-series trend line">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="3 17 9 11 13 15 21 7" /></svg>
+                  <span>Line</span>
+                </button>
+                <button type="button" class="chart-type-btn" data-chart-type="stacked_area" aria-pressed="false" title="Cumulative stacked contribution over time">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 19V13l6-4 5 3 7-6v13H3z" /><polyline points="3 16 9 13 14 15 21 11" /></svg>
+                  <span>Stacked Area</span>
+                </button>
+                <button type="button" class="chart-type-btn" data-chart-type="bar" aria-pressed="false" title="Bar comparison across time buckets or metrics">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="4" y="10" width="4" height="10" /><rect x="10" y="6" width="4" height="14" /><rect x="16" y="13" width="4" height="7" /></svg>
+                  <span>Bar</span>
+                </button>
+                <button type="button" class="chart-type-btn" data-chart-type="pie" aria-pressed="false" title="Proportional share across metrics">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 12A9 9 0 1 1 12 3v9h9z" /><path d="M15.5 3.7A9 9 0 0 1 20.3 8.5L15 11V3.7z" /></svg>
+                  <span>Pie</span>
+                </button>
+                <button type="button" class="chart-type-btn" data-chart-type="number" aria-pressed="false" title="Latest single numeric KPI readout">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M7 18V6l-3 2" /><rect x="13" y="6" width="7" height="12" rx="2" /></svg>
+                  <span>Number</span>
+                </button>
+                <button type="button" class="chart-type-btn" data-chart-type="gauge" aria-pressed="false" title="Circular arc with min/max and thresholds">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 17a8 8 0 1 1 16 0" /><line x1="12" y1="15" x2="16" y2="10" /></svg>
+                  <span>Gauge</span>
+                </button>
+              </div>
+            </div>
+
+            <div id="gauge-options" class="gauge-options-row" hidden>
+              <div class="field field-compact">
+                <label for="gauge-min">Min</label>
+                <input id="gauge-min" type="number" step="any" placeholder="Auto (0)">
+              </div>
+              <div class="field field-compact">
+                <label for="gauge-max">Max</label>
+                <input id="gauge-max" type="number" step="any" placeholder="Auto">
+              </div>
+              <div class="field field-compact">
+                <label for="gauge-warn">Warning Threshold</label>
+                <input id="gauge-warn" type="number" step="any" placeholder="Auto (70%)">
+              </div>
+              <div class="field field-compact">
+                <label for="gauge-critical">Critical Threshold</label>
+                <input id="gauge-critical" type="number" step="any" placeholder="Auto (90%)">
+              </div>
+            </div>
+
+            <div class="builder-step">
+              <div class="builder-step-header">
+                <span class="builder-step-label">3. Select Metric Components <span id="selected-metrics-count" class="count-meta">(0 selected · max 6)</span></span>
+                <button id="clear-metrics-btn" type="button" class="btn btn-secondary btn-xs">Clear</button>
+              </div>
+              <div id="metric-components-list" class="metric-chips-grid"></div>
+            </div>
+
+            <div class="builder-actions">
+              <span class="builder-hint">Combine multiple metrics in one widget (e.g. memory.total + memory.used)</span>
+              <button id="add-panel-btn" type="submit" class="btn btn-secondary">Add Panel</button>
+            </div>
+          </form>
+
+          <div id="panels-grid" class="panels-grid"></div>
+        </section>
+
+        <section id="section-operations" class="detail-panel" aria-labelledby="operations-heading">
+          <div class="detail-handle" aria-hidden="true"><span></span></div>
+          <div class="detail-header">
+            <h2 id="operations-heading" class="panel-title">Incident &amp; Audit Operations</h2>
+          </div>
+
+          <div class="detail-tabs" role="tablist" aria-label="Operations views">
+            <button type="button" class="tab-btn is-active" role="tab" aria-selected="true" data-detail-tab="alerts">Persisted Alerts <span id="tab-count-alerts" class="tab-count">(0)</span></button>
+            <button type="button" class="tab-btn" role="tab" aria-selected="false" data-detail-tab="hermes">Hermes Diagnoses <span id="tab-count-hermes" class="tab-count">(0)</span></button>
+            <button type="button" class="tab-btn" role="tab" aria-selected="false" data-detail-tab="approvals">Approval Queue <span id="tab-count-approvals" class="tab-count">(0)</span></button>
+            <button type="button" class="tab-btn" role="tab" aria-selected="false" data-detail-tab="remediations">Remediation Executions <span id="tab-count-remediations" class="tab-count">(0)</span></button>
+            <button type="button" class="tab-btn" role="tab" aria-selected="false" data-detail-tab="audit">Audit History <span id="tab-count-audit" class="tab-count">(0)</span></button>
+          </div>
+
+          <div class="detail-tab-body">
+            <div class="tab-pane" data-tab-pane="alerts">
+              <div id="alerts-list" class="record-list"></div>
+            </div>
+            <div class="tab-pane" data-tab-pane="hermes" hidden>
+              <div id="hermes-list" class="record-list"></div>
+            </div>
+            <div class="tab-pane" data-tab-pane="approvals" hidden>
+              <div id="approvals-list" class="record-list"></div>
+            </div>
+            <div class="tab-pane" data-tab-pane="remediations" hidden>
+              <div id="remediations-list" class="record-list"></div>
+            </div>
+            <div class="tab-pane" data-tab-pane="audit" hidden>
+              <div id="audit-list" class="record-list"></div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
 
     <footer class="app-footer">
-      <span>Observability Platform + Hermes · Single-VM Metrics &amp; Approval-Gated Operations</span>
+      <span>Observability Platform + Hermes · Single-VM metrics &amp; approval-gated operations</span>
       <span>Credentials isolated from collector ingest</span>
     </footer>
   </div>
