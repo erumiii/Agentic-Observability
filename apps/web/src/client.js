@@ -6,6 +6,7 @@ const MAX_PANEL_METRICS = 6;
 
 const state = {
   authenticated: false,
+  needsSetup: false,
   username: '',
   hosts: [],
   catalog: [],
@@ -30,6 +31,9 @@ const state = {
   refreshTimer: null,
 };
 
+const setupView = document.getElementById('setup-view');
+const setupForm = document.getElementById('setup-form');
+const setupError = document.getElementById('setup-error');
 const loginView = document.getElementById('login-view');
 const appView = document.getElementById('app-view');
 const loginForm = document.getElementById('login-form');
@@ -157,7 +161,7 @@ async function apiFetch(url, options = {}) {
     },
   });
 
-  if (response.status === 401 && url !== '/auth/login') {
+  if (response.status === 401 && url !== '/auth/login' && url !== '/auth/setup') {
     stopAutoRefresh();
     state.authenticated = false;
     renderAuthVisibility();
@@ -172,7 +176,8 @@ async function apiFetch(url, options = {}) {
 }
 
 function renderAuthVisibility() {
-  loginView.hidden = state.authenticated;
+  setupView.hidden = state.authenticated || !state.needsSetup;
+  loginView.hidden = state.authenticated || state.needsSetup;
   appView.hidden = !state.authenticated;
   sessionUser.textContent = state.authenticated ? state.username : '';
 }
@@ -714,6 +719,41 @@ function stopAutoRefresh() {
   }
 }
 
+setupForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  setupError.hidden = true;
+  const formData = new FormData(setupForm);
+  const setupToken = String(formData.get('setupToken') ?? '');
+  const username = String(formData.get('username') ?? '').trim();
+  const password = String(formData.get('password') ?? '');
+  const confirmPassword = String(formData.get('confirmPassword') ?? '');
+
+  if (password !== confirmPassword) {
+    setupError.hidden = false;
+    setupError.textContent = 'Passwords do not match.';
+    return;
+  }
+
+  try {
+    const result = await apiFetch('/auth/setup', {
+      method: 'POST',
+      body: JSON.stringify({ setupToken, username, password }),
+    });
+    setupForm.reset();
+    document.getElementById('login-username').value = result.username || 'engineer';
+    state.needsSetup = false;
+    state.authenticated = true;
+    state.username = result.username;
+    renderAuthVisibility();
+    await loadInitialDashboard();
+    showStatus('Initial engineer account created. First-run setup is now locked.', 'ok');
+    startAutoRefresh();
+  } catch (error) {
+    setupError.hidden = false;
+    setupError.textContent = error.message;
+  }
+});
+
 loginForm.addEventListener('submit', async (event) => {
   event.preventDefault();
   loginError.hidden = true;
@@ -1220,9 +1260,11 @@ async function bootstrap() {
   try {
     const session = await apiFetch('/auth/session');
     state.authenticated = Boolean(session.authenticated);
+    state.needsSetup = Boolean(session.needsSetup);
     state.username = session.username ?? '';
   } catch {
     state.authenticated = false;
+    state.needsSetup = false;
   }
   renderAuthVisibility();
   if (state.authenticated) {

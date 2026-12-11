@@ -20,8 +20,12 @@ import {
   authenticateEngineerRequest,
   clearSessionCookie,
   createSessionCookie,
+  hashPassword,
   verifyEngineerCredentials,
+  verifyPassword,
+  verifySetupToken,
 } from './auth.js';
+import { validatePassword, validateUsername } from './user-store.js';
 import { loadDashboardConfig, saveDashboardConfig } from './dashboard-store.js';
 import { evaluateAllHostAlerts, queryAlerts } from './alert-service.js';
 import { persistAuditEvent, queryAuditEvents } from './audit-log.js';
@@ -59,6 +63,18 @@ import {
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const DEFAULT_WEB_DIR = path.resolve(__dirname, '../../web/src');
+const DEFAULT_COLLECTOR_DIR = path.resolve(__dirname, '../../collector');
+const DEFAULT_INSTALL_SCRIPT = path.resolve(__dirname, '../../../scripts/install-collector.sh');
+
+const COLLECTOR_DIST_FILES = new Map([
+  ['collector.js', { relPath: 'src/collector.js', contentType: 'application/javascript; charset=utf-8' }],
+  ['host-metrics.js', { relPath: 'src/host-metrics.js', contentType: 'application/javascript; charset=utf-8' }],
+  ['linux-metrics.js', { relPath: 'src/linux-metrics.js', contentType: 'application/javascript; charset=utf-8' }],
+  ['main.js', { relPath: 'src/main.js', contentType: 'application/javascript; charset=utf-8' }],
+  ['protocol.js', { relPath: 'src/protocol.js', contentType: 'application/javascript; charset=utf-8' }],
+  ['remediation-executor.js', { relPath: 'src/remediation-executor.js', contentType: 'application/javascript; charset=utf-8' }],
+  ['observability-collector.service', { relPath: 'observability-collector.service', contentType: 'text/plain; charset=utf-8' }],
+]);
 
 const STATIC_ASSETS = new Map([
   ['/', { file: 'index.html', contentType: 'text/html; charset=utf-8', isHtml: true }],
@@ -119,11 +135,41 @@ export function createMetricsServer({
   autoExecuteOnApproval = false,
   onAlertOpened = null,
   onApprovalDecided = null,
+  userStore = null,
+  setupToken = '',
   webDir = DEFAULT_WEB_DIR,
+  collectorDir = DEFAULT_COLLECTOR_DIR,
+  installScriptPath = DEFAULT_INSTALL_SCRIPT,
 }) {
   if (!token) throw new Error('METRICS_TOKEN is required');
 
   const authConfig = { dashboardPassword, dashboardUsername, sessionSecret, secureCookie, now };
+  const hasEnvPassword = typeof dashboardPassword === 'string' && dashboardPassword.length > 0;
+  let cachedSessionSecret =
+    typeof sessionSecret === 'string' && sessionSecret.trim().length > 0 ? sessionSecret : '';
+
+  async function resolveAuthState({ ensureSecret = false } = {}) {
+    if (!userStore) {
+      return {
+        userCount: 0,
+        needsSetup: false,
+        authCfg: authConfig,
+      };
+    }
+    const userCount = await userStore.countUsers();
+    const needsSetup = userCount === 0 && !hasEnvPassword;
+    if (!cachedSessionSecret && (ensureSecret || userCount > 0)) {
+      cachedSessionSecret = await userStore.getOrCreateSessionSecret();
+    }
+    return {
+      userCount,
+      needsSetup,
+      authCfg: {
+        ...authConfig,
+        sessionSecret: cachedSessionSecret || sessionSecret,
+      },
+    };
+  }
   const defaultPipeline = createIncidentPipeline({
     autoAnalyzeOnAlert,
     autoExecuteOnApproval,
@@ -187,22 +233,67 @@ export function createMetricsServer({
       return;
     }
 
+    if (req.method === 'GET' && pathname === '/collector/install.sh') {
+      try {
+        const content = readFileSync(installScriptPath, 'utf8');
+        res.writeHead(200, {
+          'content-type': 'text/x-shellscript; charset=utf-8',
+          'x-content-type-options': 'nosniff',
+          'cache-control': 'no-store',
+        });
+        res.end(content);
+      } catch {
+        reply(404, { error: 'Installer script not found' });
+      }
+      return;
+    }
+
     // 2) Collector / bearer-token authenticated routes
     const health = req.method === 'GET' && /^\/hosts\/([^/]+)\/health$/.exec(pathname);
     const pendingRemediations = req.method === 'GET' && pathname === '/remediations/pending';
     const remediationResultMatch =
       req.method === 'POST' && /^\/remediations\/([^/]+)\/result$/.exec(pathname);
+    const collectorFileRequest = req.method === 'GET' && pathname.startsWith('/collector/files/');
 
     if (
       health ||
       pendingRemediations ||
       remediationResultMatch ||
+      collectorFileRequest ||
       (req.method === 'POST' && pathname === '/metrics/ingest')
     ) {
       const supplied = Buffer.from(req.headers.authorization ?? '');
       const expected = Buffer.from(`Bearer ${token}`);
       if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) {
         return reply(401, { error: 'Unauthorized' });
+      }
+      if (collectorFileRequest) {
+        const fileMatch = /^\/collector\/files\/([^/]+)$/.exec(pathname);
+        if (!fileMatch) {
+          return reply(404, { error: 'Collector file not found' });
+        }
+        let requestedName;
+        try {
+          requestedName = decodeURIComponent(fileMatch[1]);
+        } catch {
+          return reply(404, { error: 'Collector file not found' });
+        }
+        const entry = COLLECTOR_DIST_FILES.get(requestedName);
+        if (!entry) {
+          return reply(404, { error: 'Collector file not found' });
+        }
+        try {
+          const content = readFileSync(path.join(collectorDir, entry.relPath), 'utf8');
+          res.writeHead(200, {
+            'content-type': entry.contentType,
+            'x-content-type-options': 'nosniff',
+            'cache-control': 'no-store',
+          });
+          res.end(content);
+        } catch {
+          reply(404, { error: 'Collector file not found' });
+        }
+        return;
       }
       if (health) {
         try {
@@ -258,14 +349,86 @@ export function createMetricsServer({
     }
 
     // 3) Engineer authentication endpoints
+    if (req.method === 'POST' && pathname === '/auth/setup') {
+      try {
+        const authState = await resolveAuthState();
+        if (!userStore || !authState.needsSetup) {
+          return reply(403, { error: 'Initial setup is already completed' });
+        }
+        if (typeof setupToken !== 'string' || setupToken.trim().length === 0) {
+          return reply(403, { error: 'Setup token is not configured' });
+        }
+
+        const body = await readJsonBody(req, 4096);
+        if (!verifySetupToken(body.setupToken, setupToken)) {
+          return reply(401, { error: 'Invalid setup token' });
+        }
+
+        const userCheck = validateUsername(body.username);
+        if (!userCheck.valid) {
+          return reply(400, { error: userCheck.error });
+        }
+        const passCheck = validatePassword(body.password);
+        if (!passCheck.valid) {
+          return reply(400, { error: passCheck.error });
+        }
+
+        const passwordHash = await hashPassword(passCheck.password);
+        const created = await userStore.createInitialUser({
+          username: userCheck.username,
+          passwordHash,
+          role: 'admin',
+        });
+        if (!created.created) {
+          return reply(403, { error: 'Initial setup is already completed' });
+        }
+
+        await persistAuditFn({
+          eventType: 'auth.setup_completed',
+          hostId: null,
+          actor: created.user.username,
+          summary: `Initial engineer account "${created.user.username}" created`,
+          details: { role: created.user.role },
+          createdAt: now(),
+        });
+
+        const readyAuth = await resolveAuthState({ ensureSecret: true });
+        const setCookie = createSessionCookie(created.user.username, readyAuth.authCfg);
+        return reply(
+          201,
+          { authenticated: true, username: created.user.username, needsSetup: false },
+          { 'set-cookie': setCookie },
+        );
+      } catch (error) {
+        if (error?.code === 'PAYLOAD_TOO_LARGE') return reply(413, { error: 'Payload too large' });
+        if (error instanceof SyntaxError) return reply(400, { error: 'Invalid JSON' });
+        return reply(503, { error: 'Setup failed: storage unavailable' });
+      }
+    }
+
     if (req.method === 'POST' && pathname === '/auth/login') {
       try {
+        const authState = await resolveAuthState();
+        if (authState.needsSetup) {
+          return reply(403, { error: 'Initial setup required before login' });
+        }
         const body = await readJsonBody(req, 4096);
-        if (!verifyEngineerCredentials(body, authConfig)) {
+
+        if (userStore && authState.userCount > 0) {
+          const user = await userStore.findByUsername(body.username);
+          const valid = user && (await verifyPassword(body.password, user.passwordHash));
+          if (!valid) {
+            return reply(401, { error: 'Invalid credentials' });
+          }
+          const setCookie = createSessionCookie(user.username, authState.authCfg);
+          return reply(200, { authenticated: true, username: user.username }, { 'set-cookie': setCookie });
+        }
+
+        if (!verifyEngineerCredentials(body, authState.authCfg)) {
           return reply(401, { error: 'Invalid credentials' });
         }
         const username = (dashboardUsername && dashboardUsername.trim()) || 'engineer';
-        const setCookie = createSessionCookie(username, authConfig);
+        const setCookie = createSessionCookie(username, authState.authCfg);
         return reply(200, { authenticated: true, username }, { 'set-cookie': setCookie });
       } catch (error) {
         if (error?.code === 'PAYLOAD_TOO_LARGE') return reply(413, { error: 'Payload too large' });
@@ -280,11 +443,19 @@ export function createMetricsServer({
     }
 
     if (req.method === 'GET' && pathname === '/auth/session') {
-      const session = authenticateEngineerRequest(req, authConfig);
-      if (!session.authenticated) {
-        return reply(200, { authenticated: false });
+      try {
+        const authState = await resolveAuthState();
+        if (authState.needsSetup) {
+          return reply(200, { authenticated: false, needsSetup: true });
+        }
+        const session = authenticateEngineerRequest(req, authState.authCfg);
+        if (!session.authenticated) {
+          return reply(200, { authenticated: false, needsSetup: false });
+        }
+        return reply(200, { authenticated: true, username: session.username, needsSetup: false });
+      } catch {
+        return reply(503, { error: 'Auth storage unavailable' });
       }
-      return reply(200, { authenticated: true, username: session.username });
     }
 
     // 3b) Telegram webhook endpoint (authenticated strictly by X-Telegram-Bot-Api-Secret-Token)
@@ -308,7 +479,13 @@ export function createMetricsServer({
 
     // 4) Engineer-authenticated API routes (never accept METRICS_TOKEN)
     if (pathname.startsWith('/api/')) {
-      const session = authenticateEngineerRequest(req, authConfig);
+      let authState;
+      try {
+        authState = await resolveAuthState();
+      } catch {
+        return reply(503, { error: 'Auth storage unavailable' });
+      }
+      const session = authenticateEngineerRequest(req, authState.authCfg);
       if (!session.authenticated) {
         return reply(401, { error: 'Unauthorized' });
       }

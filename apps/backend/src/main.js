@@ -1,8 +1,10 @@
+import { randomBytes } from 'node:crypto';
 import { createMetricsServer } from './server.js';
 import { evaluateAllHostAlerts, startAlertEvaluator } from './alert-service.js';
 import { createTelegramChannel } from './telegram-channel.js';
 import { createIncidentPipeline } from './incident-pipeline.js';
 import { createHermesLlmClient } from './hermes-llm.js';
+import { createPostgresUserStore } from './user-store.js';
 import {
   DEFAULT_RETENTION_DAYS,
   DEFAULT_RETENTION_INTERVAL_MS,
@@ -50,12 +52,34 @@ const pipeline = createIncidentPipeline({
   llmClient,
 });
 
+const userStore = createPostgresUserStore();
+const hasEnvPassword = typeof process.env.DASHBOARD_PASSWORD === 'string' && process.env.DASHBOARD_PASSWORD.length > 0;
+let setupToken = (process.env.SETUP_TOKEN ?? '').trim();
+
+try {
+  const existingUsers = await userStore.countUsers();
+  if (existingUsers === 0 && !hasEnvPassword) {
+    if (!setupToken) {
+      setupToken = randomBytes(16).toString('hex');
+    }
+    console.log('============================================================');
+    console.log('[FIRST-RUN SETUP REQUIRED] No engineer account exists yet.');
+    console.log('Open the dashboard and complete initial setup using:');
+    console.log(`  SETUP_TOKEN=${setupToken}`);
+    console.log('============================================================');
+  }
+} catch (error) {
+  console.warn('[WARN] Could not inspect engineer_users at startup:', error.message);
+}
+
 const server = createMetricsServer({
   token: process.env.METRICS_TOKEN,
   dashboardPassword: process.env.DASHBOARD_PASSWORD,
   dashboardUsername: process.env.DASHBOARD_USERNAME ?? 'engineer',
   sessionSecret: process.env.DASHBOARD_SESSION_SECRET,
   secureCookie: process.env.DASHBOARD_SECURE_COOKIE === 'true',
+  userStore,
+  setupToken,
   telegramChannel,
   llmClient,
   autoAnalyzeOnAlert,

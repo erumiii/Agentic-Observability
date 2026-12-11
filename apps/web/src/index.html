@@ -9,6 +9,41 @@
 <body>
   <div class="env-strip" aria-hidden="true"></div>
 
+  <section id="setup-view" class="login-shell" hidden>
+    <div class="login-card">
+      <div class="login-header">
+        <span class="account-chip">Initial Setup · First Run</span>
+        <h1>Create Engineer Account</h1>
+        <p class="subtitle">No engineer account is registered yet. Enter the one-time setup token from your <code>.env</code> or backend startup logs to claim this instance.</p>
+      </div>
+      <form id="setup-form">
+        <div class="field">
+          <label for="setup-token">Setup Token</label>
+          <input id="setup-token" name="setupToken" type="password" autocomplete="one-time-code" placeholder="Paste one-time SETUP_TOKEN" required>
+        </div>
+
+        <div class="field">
+          <label for="setup-username">Username</label>
+          <input id="setup-username" name="username" type="text" autocomplete="username" minlength="3" maxlength="32" placeholder="engineer" value="engineer" required>
+        </div>
+
+        <div class="field">
+          <label for="setup-password">Password</label>
+          <input id="setup-password" name="password" type="password" autocomplete="new-password" minlength="8" maxlength="128" placeholder="Minimum 8 characters" required>
+        </div>
+
+        <div class="field">
+          <label for="setup-password-confirm">Confirm Password</label>
+          <input id="setup-password-confirm" name="confirmPassword" type="password" autocomplete="new-password" minlength="8" maxlength="128" placeholder="Re-enter password" required>
+        </div>
+
+        <p class="setup-hint">Once the first engineer account is created, this setup page locks permanently.</p>
+        <div id="setup-error" class="status-banner error" role="alert" hidden></div>
+        <button id="setup-submit" type="submit" class="btn btn-primary btn-login-submit">Create Account &amp; Sign In</button>
+      </form>
+    </div>
+  </section>
+
   <section id="login-view" class="login-shell" hidden>
     <div class="login-card">
       <div class="login-header">

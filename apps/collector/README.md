@@ -8,6 +8,22 @@ The collector sends each sample from a cycle to `POST /metrics/ingest` using the
 
 Set `DATABASE_URL` and `METRICS_TOKEN` for the backend, apply `apps/backend/sql/schema.sql` using `psql` once, and run `node apps/backend/src/main.js` (loopback port 8080 by default). Use the same nonempty `METRICS_TOKEN` in both processes. Set `BACKEND_URL=http://127.0.0.1:8080` and optionally `HOST_ID` and `SERVICE_NAME=nginx.service`, then run `node apps/collector/src/main.js`. By default the collector uses the machine hostname and runs every 15 seconds. The backend binds loopback; do not expose HTTP outside the VM without TLS and access controls.
 
+## One-line installer (recommended)
+
+On any Linux host with Node.js 20+ (and no repo clone required), install and start the `systemd` collector service directly from your running observability backend:
+
+```bash
+curl -fsSL https://<domain>/collector/install.sh | sudo BACKEND_URL=https://<domain> METRICS_TOKEN=<same secret as backend> bash
+```
+
+Or from a local checkout:
+
+```bash
+sudo BACKEND_URL=http://127.0.0.1:8080 METRICS_TOKEN=<same secret as backend> bash scripts/install-collector.sh
+```
+
+Optional environment variables: `HOST_ID`, `SERVICE_NAME`, `ENABLE_REMEDIATION`, `REMEDIATION_MAP_PATH`, `INSECURE_TLS=true` (dev self-signed TLS only). Use `--uninstall` or `--purge` to remove.
+
 ## systemd installation
 
 Copy this repository to `/opt/agentic-observability`, create an unprivileged `observability` user with read access to that directory, and install Node.js 24+ at `/usr/bin/node`. Put environment lines `BACKEND_URL=http://127.0.0.1:8080`, `METRICS_TOKEN=<same secret as backend>`, and optionally `HOST_ID=<vm-name>` and `SERVICE_NAME=<unit.service>` in `/etc/agentic-observability/collector.env`. Make the file root-owned and mode `0600`. Install `apps/collector/observability-collector.service` under `/etc/systemd/system/` and run `systemctl daemon-reload && systemctl enable --now observability-collector`. Inspect `journalctl -u observability-collector -f` for errors, and use `systemctl restart observability-collector` after changes.

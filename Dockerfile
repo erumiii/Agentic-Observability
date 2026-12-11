@@ -7,7 +7,9 @@ RUN npm ci --omit=dev
 
 COPY apps/backend ./apps/backend
 COPY apps/web ./apps/web
-COPY apps/collector/src/remediation-executor.js ./apps/collector/src/remediation-executor.js
+COPY apps/collector/src ./apps/collector/src
+COPY apps/collector/observability-collector.service ./apps/collector/observability-collector.service
+COPY scripts/install-collector.sh ./scripts/install-collector.sh
 
 ENV NODE_ENV=production
 ENV PORT=8080

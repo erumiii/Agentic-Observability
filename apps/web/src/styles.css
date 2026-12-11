@@ -162,6 +162,19 @@ h2, .panel-title {
   width: 100%;
 }
 
+.setup-hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--ink-muted);
+}
+
+.login-header code {
+  font-family: var(--font-sans);
+  font-weight: 700;
+  color: var(--ink);
+}
+
 /* Full-bleed App Frame */
 .app-shell {
   min-height: calc(100vh - 1px);
